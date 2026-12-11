@@ -28,8 +28,36 @@
   .affFloat{position:absolute;right:0;top:-4px;color:#ff9ec0;font-weight:800;font-size:14px;pointer-events:none;animation:floatUp 1.4s ease-out forwards;text-shadow:0 1px 3px #000}
   @keyframes floatUp{to{transform:translateY(-26px);opacity:0}}
   /* 设置按钮 */
-  #btnSettings{position:fixed;top:12px;left:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);color:#e8dcff;border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px)}
-  #btnSettings:hover{background:rgba(60,40,100,.8)}
+  #topBtns{position:fixed;top:12px;left:12px;z-index:20;display:flex;gap:8px}
+  #topBtns button{background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);color:#e8dcff;border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px)}
+  #topBtns button:hover{background:rgba(60,40,100,.8)}
+  /* 体力条 */
+  #stamina{position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:20;width:150px;display:none}
+  #stamina .lab{font-size:11px;letter-spacing:2px;color:#ffe2b0;text-shadow:0 1px 2px #000;margin-bottom:3px}
+  #stamina .track{height:8px;background:rgba(255,255,255,.18);border:1px solid rgba(255,220,170,.4);border-radius:4px;overflow:hidden}
+  #staminaBar{height:100%;width:100%;background:linear-gradient(90deg,#ffc46b,#ff9a3d);border-radius:4px;transition:width .15s}
+  #stamina.tired #staminaBar{background:linear-gradient(90deg,#ff7a7a,#e04a4a)}
+  /* 动作按钮 */
+  #actBtns{position:fixed;right:16px;bottom:calc(90px + env(safe-area-inset-bottom));z-index:25;display:none;flex-direction:column;gap:10px}
+  #actBtns button{width:58px;height:58px;border-radius:50%;border:1.5px solid rgba(200,170,255,.55);background:rgba(24,16,48,.62);color:#f2eaff;font-size:13px;cursor:pointer;backdrop-filter:blur(5px);touch-action:none}
+  #actBtns button.on{background:rgba(123,79,208,.9)}
+  body.started #actBtns{display:flex}
+  body.started #stamina{display:block}
+  @media (pointer:fine){ #btnJump,#btnRun,#btnCrouch{display:none} }
+  /* 通用面板（剧情记录/主角面板） */
+  .panelMask{position:fixed;inset:0;z-index:58;display:none;align-items:center;justify-content:center;background:rgba(8,4,20,.7)}
+  .panelBox{background:#221640;border:1px solid rgba(200,170,255,.45);border-radius:16px;padding:24px 26px;width:min(560px,94vw);max-height:86dvh;display:flex;flex-direction:column}
+  .panelBox h3{letter-spacing:3px;margin-bottom:14px}
+  .panelBox .closeBtn{margin-top:16px;border:none;border-radius:9px;padding:11px;font-size:15px;cursor:pointer;color:#fff;background:linear-gradient(90deg,#7b4fd0,#a06be0)}
+  #logList{overflow-y:auto;line-height:1.75;font-size:14.5px;padding-right:6px}
+  #logList .who{font-weight:700;margin-right:8px}
+  #logList .me{color:#ffd9a0}
+  #logList .empty{color:rgba(255,255,255,.55);text-align:center;padding:26px 0}
+  #profileBody{line-height:2;font-size:15px}
+  #settingsBox select{width:100%;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
+  #settingsBox input[type=range]{padding:0;accent-color:#a06be0}
+  #settingsBox .secTitle{margin-top:20px;padding-top:16px;border-top:1px solid rgba(200,170,255,.25);font-size:14px;letter-spacing:2px;color:#e8dcff;font-weight:700}
+  #btnResetSave{width:100%;margin-top:14px;border:1px solid rgba(255,140,140,.55);background:rgba(120,30,50,.35);color:#ffd7d7;border-radius:9px;padding:10px;font-size:14px;cursor:pointer}
   /* 对话框 */
   #dialog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(860px,94vw);z-index:30;display:none}
   #dlgBox{background:linear-gradient(180deg,rgba(26,18,48,.88),rgba(16,10,34,.93));border:1px solid rgba(200,170,255,.45);border-radius:14px;padding:20px 24px 14px;box-shadow:0 10px 40px rgba(0,0,0,.55);cursor:pointer;position:relative;backdrop-filter:blur(8px)}
@@ -76,6 +104,9 @@
   #btnFetchModels:disabled{opacity:.5;cursor:default}
   #cfgModelPick{display:none;width:100%;margin-top:8px;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
   #modelFetchStat{display:none;font-size:12.5px;line-height:1.6;margin-top:8px;color:#ffd9a0;word-break:break-all}
+  #genderRow{display:flex;gap:8px}
+  .genderBtn{flex:1;border:1px solid rgba(200,170,255,.4);background:rgba(255,255,255,.08);color:#e8dcff;border-radius:8px;padding:10px;font-size:14px;cursor:pointer}
+  .genderBtn.on{background:linear-gradient(90deg,#7b4fd0,#a06be0);border-color:#d9c6ff;color:#fff;font-weight:700}
   #settingsBox .row2{display:flex;gap:10px;margin-top:12px}
   #settingsBox .row2 button{flex:1;border:1px solid rgba(200,170,255,.5);background:rgba(255,255,255,.08);border-radius:9px;padding:10px;font-size:14px;cursor:pointer;color:#e8dcff}
   #settingsBox .row2 button:hover{background:rgba(123,79,208,.5)}
@@ -126,7 +157,20 @@
 <body>
 <div id="scene"></div>
 
-<button id="btnSettings">⚙ AI 设置</button>
+<div id="topBtns">
+  <button id="btnSettings">⚙ AI 设置</button>
+  <button id="btnLog">📖 剧情记录</button>
+  <button id="btnProfile">🧑 主角</button>
+</div>
+
+<div id="stamina"><div class="lab">⚡ 体力</div><div class="track"><div id="staminaBar"></div></div></div>
+
+<div id="actBtns">
+  <button id="btnView">视角</button>
+  <button id="btnJump">跳</button>
+  <button id="btnRun">跑</button>
+  <button id="btnCrouch">蹲</button>
+</div>
 
 <div id="affPanel">
   <h4>💗 好感度</h4>
@@ -157,18 +201,42 @@
   <div class="sub">3 D 预 览 版</div>
   <div class="how">
     放学后的学院路口，张宁远、常一江、李佳瑜都在街边。<br>
-    <b>WASD / 方向键</b> 移动（Shift 疾跑） · <b>拖动鼠标</b> 转视角<br>
+    <b>WASD / 方向键</b> 移动 · <b>Shift</b> 奔跑（耗体力） · <b>空格</b> 跳 · <b>C / Ctrl</b> 蹲下<br>
+    <b>拖动鼠标</b> 转视角 · <b>V</b> 第一/第三人称切换<br>
     走近人物按 <b>E</b> 对话（也可以直接点她）· 聊着聊着走开也行<br>
-    移动端：左下摇杆移动，拖动屏幕转视角，点人物对话
+    移动端：左下摇杆移动，拖动屏幕转视角，右下按钮跳/跑/蹲，点人物对话
   </div>
   <button id="btnStart">开 始 漫 步</button>
   <button id="btnStartFullscreen">⛶ 全屏游玩</button>
   <div class="note">展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key</div>
 </div>
 
+<div class="panelMask" id="logMask">
+  <div class="panelBox">
+    <h3>📖 剧情记录</h3>
+    <div id="logList"></div>
+    <button class="closeBtn" id="btnCloseLog">关闭</button>
+  </div>
+</div>
+
+<div class="panelMask" id="profileMask">
+  <div class="panelBox">
+    <h3>🧑 主角面板</h3>
+    <div id="profileBody"></div>
+    <button class="closeBtn" id="btnCloseProfile">关闭</button>
+  </div>
+</div>
+
 <div id="settingsMask">
   <div id="settingsBox">
     <h3 id="settingsTitle">⚙ AI 设置</h3>
+    <label>你的名字</label>
+    <input id="cfgPlayerName" type="text" placeholder="转校生（不填就叫这个）" maxlength="12" autocomplete="off">
+    <label>你的性别</label>
+    <div id="genderRow">
+      <button type="button" class="genderBtn" id="genderM">♂ 男生</button>
+      <button type="button" class="genderBtn" id="genderF">♀ 女生</button>
+    </div>
     <label>接口地址 Base</label>
     <input id="cfgBase" type="text" placeholder="https://api.agnes-ai.cn/v1">
     <label>API Key</label>
@@ -189,6 +257,43 @@
       <button id="btnFullscreen">进入全屏</button>
       <button id="btnLandscape">强制横屏</button>
     </div>
+    <div class="secTitle">🎮 操作与画质</div>
+    <label>视角灵敏度 <span id="sensVal"></span></label>
+    <input id="cfgSens" type="range" min="0.4" max="2" step="0.1">
+    <label>画质</label>
+    <select id="cfgQuality">
+      <option value="high">高（清晰+阴影）</option>
+      <option value="mid">中（均衡）</option>
+      <option value="low">低（流畅省电）</option>
+    </select>
+    <div class="secTitle">🔊 AI 语音（角色开口说话）</div>
+    <label>语音开关</label>
+    <select id="cfgVoiceOn">
+      <option value="on">开（AI 语音朗读台词）</option>
+      <option value="off">关</option>
+    </select>
+    <label>语音服务商</label>
+    <select id="cfgTtsProvider">
+      <option value="bailian">阿里云百炼 CosyVoice（可自定义音色）</option>
+      <option value="openai">OpenAI 兼容 /audio/speech</option>
+    </select>
+    <label>语音接口地址 Base</label>
+    <input id="cfgTtsBase" type="text" placeholder="https://dashscope.aliyuncs.com">
+    <label>语音 API Key（不填则用上面的 Key）</label>
+    <input id="cfgTtsKey" type="password" placeholder="百炼的 Key 填这里">
+    <label>语音模型</label>
+    <input id="cfgTtsModel" type="text" placeholder="cosyvoice-v3.5-flash">
+    <label>张宁远音色 ID</label>
+    <input id="cfgVoiceZnyx" type="text" placeholder="声音复刻/设计返回的音色 ID">
+    <label>常一江音色 ID</label>
+    <input id="cfgVoiceCyjg" type="text" placeholder="声音复刻/设计返回的音色 ID">
+    <label>李佳瑜音色 ID</label>
+    <input id="cfgVoiceLjy" type="text" placeholder="声音复刻/设计返回的音色 ID">
+    <div class="row2">
+      <button id="btnVoiceTest">🔊 试听一句</button>
+    </div>
+    <div class="hint">百炼 CosyVoice：语音 Base URL 去百炼控制台「API Key」页复制（现在是业务空间专属域名，形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色 ID（在百炼控制台创建后填这里）；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。</div>
+    <button id="btnResetSave">🗑 重置存档（清进度/档案/记录，保留 API 配置）</button>
     <div class="hint" id="settingsHint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。</div>
   </div>
 </div>

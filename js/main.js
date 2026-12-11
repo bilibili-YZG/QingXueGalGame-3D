@@ -23,6 +23,35 @@ const aff = Object.assign({znyx:10, cyjg:15, ljy:10}, JSON.parse(localStorage.ge
 const histories = { znyx:[], cyjg:[], ljy:[]}; // 每人对话上下文（AI 模式）
 let cfg = Object.assign({base:'https://api.agnes-ai.cn/v1', key:'', model:'agnes-3.0-flash'},
 JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
+// 玩家档案：名字+性别（原版开局命名选性别），没填过 profileSet=false，进游戏前先补
+let profileSet = !!localStorage.getItem('xyl3d_player');
+let profile = Object.assign({name:'转校生', gender:'m'},
+JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
+if (profile.gender!=='f') profile.gender='m';
+if (!String(profile.name||'').trim()) profile.name='转校生';
+// 偏好：灵敏度/画质/AI 语音
+const prefs = Object.assign({sens:1, quality:'high', voiceOn:true, ttsProvider:'bailian',
+ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
+voices:{znyx:'',cyjg:'',ljy:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
+prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:''}, prefs.voices||{});
+function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
+// 自动存档恢复：对话上下文 / 剧情记录 / 位置视角
+try{ const h=JSON.parse(localStorage.getItem('xyl3d_hist')||'null');
+if (h) for (const k in histories) if (Array.isArray(h[k])) histories[k]=h[k].slice(-30); }catch(e){}
+let logEntries=[]; try{ logEntries=JSON.parse(localStorage.getItem('xyl3d_log')||'[]')||[]; }catch(e){}
+const savedPos=(()=>{ try{return JSON.parse(localStorage.getItem('xyl3d_pos')||'null')}catch(e){return null} })();
+function saveState(){
+try{
+localStorage.setItem('xyl3d_hist',JSON.stringify(histories));
+localStorage.setItem('xyl3d_log',JSON.stringify(logEntries.slice(-300)));
+if (typeof player!=='undefined') localStorage.setItem('xyl3d_pos',
+JSON.stringify({x:player.pos.x,z:player.pos.z,yaw:player.yaw,pitch:player.pitch}));
+}catch(e){}
+}
+function pushLog(who,text){
+logEntries.push({who,text,t:Date.now()});
+if (logEntries.length>300) logEntries=logEntries.slice(-300);
+}
 let started = false, talkingTo = null, busy = false;
 
 /* ================= 场景 ================= */
@@ -282,12 +311,57 @@ for (const e of EXPRS) if(!o.texCache[e])
 texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texCache[e]=t;});
 }
 
+/* ================= 主角小人（第三人称） ================= */
+let viewMode='first';
+const avatarGroup=new THREE.Group();
+const avatarShadow=new THREE.Mesh(new THREE.CircleGeometry(.5,24),
+new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.34,depthWrite:false}));
+avatarShadow.rotation.x=-Math.PI/2; avatarShadow.position.y=0.015; avatarShadow.scale.set(1,.55,1);
+avatarGroup.add(avatarShadow);
+const AVA_H=1.35;
+const avatarMat=new THREE.MeshBasicMaterial({transparent:true,alphaTest:.08,side:THREE.DoubleSide,opacity:0});
+const avatarPlane=new THREE.Mesh(new THREE.PlaneGeometry(AVA_H*880/800,AVA_H),avatarMat);
+avatarPlane.position.y=AVA_H/2+0.02;
+avatarGroup.add(avatarPlane);
+avatarGroup.visible=false;
+scene.add(avatarGroup);
+function loadAvatarTex(){
+const url=REMOTE_BASE+(profile.gender==='f'?'spr_playerx_cas_nrm.webp':'spr_player_cas_nrm.webp');
+texLoader.load(url,t=>{ t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
+avatarMat.map=t; avatarMat.opacity=1; avatarMat.needsUpdate=true; });
+}
+loadAvatarTex();
+function groundY(x){ return Math.abs(x)>3.6?0.14:0; } // 人行道高 0.14，马路 0
+
 /* ================= 玩家移动与视角 ================= */
 const player = { pos:new THREE.Vector3(0,1.62,16), yaw:0.12, pitch:-0.04, vel:new THREE.Vector3()};
+if (savedPos && isFinite(savedPos.x) && isFinite(savedPos.z)){
+player.pos.x=THREE.MathUtils.clamp(savedPos.x,-6.6,6.6);
+player.pos.z=THREE.MathUtils.clamp(savedPos.z,-36,36);
+if (isFinite(savedPos.yaw)) player.yaw=savedPos.yaw;
+if (isFinite(savedPos.pitch)) player.pitch=THREE.MathUtils.clamp(savedPos.pitch,-0.9,0.9);
+}
+// 移动动作状态：跳跃/蹲下/奔跑体力
+let jumpY=0, jumpVy=0, grounded=true;
+let crouchToggle=false, crouchAmt=0; // crouchAmt 0..1 平滑过渡
+let stamina=100, exhausted=false, lastRunAt=0;
+let touchRun=false;
+function tryJump(){
+if (!started || !grounded) return;
+grounded=false; jumpVy=4.6;
+}
+function toggleView(){
+viewMode = viewMode==='first'?'third':'first';
+avatarGroup.visible = viewMode==='third';
+toast(viewMode==='third'?'第三人称':'第一人称');
+}
 const keys = {};
 addEventListener('keydown',e=>{
-if (e.target.tagName==='INPUT') return;
+if (e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.tagName==='TEXTAREA') return;
 keys[e.code]=true;
+if (e.code==='Space'){ e.preventDefault(); if (!e.repeat) tryJump(); }
+if (e.code==='KeyV' && started && !e.repeat) toggleView();
+if (e.code==='KeyC' && started && !e.repeat) crouchToggle=!crouchToggle;
 if (e.code==='KeyE' && started &&!talkingTo){
 const near = nearestChar(3.4);
 if (near) openDialog(near);
@@ -305,8 +379,8 @@ addEventListener('pointermove',e=>{
 if(!dragging || e.pointerId!==dragId ||!started) return;
 const dx=e.clientX-lastX, dy=e.clientY-lastY;
 dragMoved+=Math.abs(dx)+Math.abs(dy);
-player.yaw -= dx*0.0042;
-player.pitch = THREE.MathUtils.clamp(player.pitch - dy*0.0035, -0.9, 0.9);
+player.yaw -= dx*0.0042*prefs.sens;
+player.pitch = THREE.MathUtils.clamp(player.pitch - dy*0.0035*prefs.sens, -0.9, 0.9);
 lastX=e.clientX; lastY=e.clientY;
 });
 function endDrag(e){
@@ -375,7 +449,24 @@ if (keys.KeyA||keys.ArrowLeft) s-=1;
 if (keys.KeyD||keys.ArrowRight) s+=1;
 f += -joyVec.y; s += joyVec.x;
 const len=Math.hypot(f,s); if(len>1){f/=len;s/=len;}
-const speed=(keys.ShiftLeft||keys.ShiftRight)?7.2:3.6;
+const moving = Math.abs(f)+Math.abs(s)>0.05;
+// 蹲下：C 切换 / Ctrl 按住 / 手机按钮切换
+const crouching = crouchToggle || keys.ControlLeft || keys.ControlRight;
+crouchAmt += ((crouching?1:0)-crouchAmt)*Math.min(1,dt*10);
+// 奔跑与体力
+const wantRun = (keys.ShiftLeft||keys.ShiftRight||touchRun) && moving && !crouching && grounded;
+let running=false;
+if (wantRun && !exhausted && stamina>0){
+running=true; stamina=Math.max(0,stamina-22*dt); lastRunAt=performance.now();
+if (stamina<=0){ exhausted=true; toast('没体力了，喘口气…'); }
+} else if (performance.now()-lastRunAt>800){
+stamina=Math.min(100,stamina+14*dt);
+if (exhausted && stamina>25) exhausted=false;
+}
+const stamEl=document.getElementById('stamina');
+document.getElementById('staminaBar').style.width=stamina+'%';
+stamEl.classList.toggle('tired',exhausted);
+const speed=crouching?1.7:(running?7.2:3.6);
 const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
 const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
 player.pos.x += vx*dt; player.pos.z += vz*dt;
@@ -387,11 +478,34 @@ const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
 const d=Math.hypot(dx,dz);
 if (d<0.85 && d>0.001){ player.pos.x=ch.pos[0]+dx/d*0.85; player.pos.z=ch.pos[1]+dz/d*0.85;}
 }
-const moving = Math.abs(f)+Math.abs(s)>0.05;
-bobT += dt*(moving?speed*1.7:0);
-camera.position.set(player.pos.x, player.pos.y + (moving?Math.sin(bobT)*0.035:0), player.pos.z);
+// 跳跃重力（空中可移动，落地回地面）
+if (!grounded){
+jumpVy -= 13.5*dt;
+jumpY += jumpVy*dt;
+if (jumpY<=0){ jumpY=0; jumpVy=0; grounded=true; }
+}
+const gy=groundY(player.pos.x);
+const eyeY=gy + (1.62-0.57*crouchAmt) + jumpY;
+bobT += dt*(moving&&grounded?speed*1.7:0);
+const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
+// 主角小人跟随（脚底贴地，蹲下压低）
+avatarGroup.position.set(player.pos.x, gy+jumpY, player.pos.z);
+avatarPlane.rotation.y=Math.atan2(camera.position.x-player.pos.x,camera.position.z-player.pos.z);
+avatarPlane.scale.y=1-0.28*crouchAmt;
+avatarPlane.position.y=(AVA_H/2+0.02)*(1-0.28*crouchAmt);
 camera.rotation.order='YXZ';
+if (viewMode==='third'){
+// 第三人称：相机在身后上方，看向主角前方
+const back=3.4, up=2.0;
+const cx=THREE.MathUtils.clamp(player.pos.x+sin*back*Math.cos(player.pitch),-6.9,6.9);
+const cz=player.pos.z+cos*back*Math.cos(player.pitch);
+const cy=Math.max(0.45, eyeY+up+Math.sin(-player.pitch)*back*0.6);
+camera.position.set(cx,cy,cz);
+camera.lookAt(player.pos.x-sin*1.6, eyeY-0.25, player.pos.z-cos*1.6);
+} else {
+camera.position.set(player.pos.x, eyeY+bob, player.pos.z);
 camera.rotation.y=player.yaw; camera.rotation.x=player.pitch;
+}
 // 聊着聊着走远了，自动结束对话
 if (talkingTo){
 const ch=CHARACTERS.find(c=>c.id===talkingTo);
@@ -429,6 +543,78 @@ renderAff(id,delta);
 }
 renderAff();
 
+/* ================= AI 语音（只用 AI 语音，不用浏览器合成） ================= */
+const VOICE_STYLE={
+znyx:{rate:0.92,pitch:0.95,openai:'nova',instruction:'清冷慵懒的少女声，语速偏慢，语气平淡带一点疏离，像没睡醒'},
+cyjg:{rate:1.05,pitch:1.05,openai:'shimmer',instruction:'元气傲娇的少女声，语速稍快，嘴硬但亲近'},
+ljy:{rate:1.12,pitch:1.1,openai:'alloy',instruction:'活泼八卦的少女声，语速快，热情洋溢，感叹号很多'},
+};
+let voiceAudio=null, voiceToken=0, voiceWarned={};
+function stopVoice(){
+voiceToken++;
+if (voiceAudio){ try{voiceAudio.pause();}catch(e){} voiceAudio=null; }
+}
+function voiceFail(kind,msg){
+console.warn('[voice]',kind,msg);
+if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
+}
+async function speakLine(line){
+stopVoice();
+if (!prefs.voiceOn || !line || line.who==='narrate') return;
+const ch=CHARACTERS.find(c=>c.id===line.who);
+if (!ch) return;
+const style=VOICE_STYLE[ch.id]||{rate:1,pitch:1,openai:'nova',instruction:''};
+const text=String(line.text||'').replace(/[（(][^）)]*[）)]/g,'').trim();
+if (!text) return;
+const token=voiceToken;
+const key=cleanApiKey(prefs.ttsKey)||cfg.key;
+try{
+let audioUrl=null;
+if (prefs.ttsProvider==='openai'){
+const base=(prefs.ttsBase&&prefs.ttsBase.includes('dashscope'))?cfg.base:(prefs.ttsBase||cfg.base);
+const model=(prefs.ttsModel&&!prefs.ttsModel.startsWith('cosyvoice'))?prefs.ttsModel:'tts-1';
+const voice=prefs.voices[ch.id]||style.openai;
+window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text};
+const resp=await fetch(window.__ttsLast.url,{method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+body:JSON.stringify({model,voice,input:text})});
+if (!resp.ok){ const t=await resp.text().catch(()=>'');
+throw new Error('返回 '+resp.status+(resp.status===401?'（语音 Key 不对）':'')+(t?'：'+String(t).slice(0,140):'')); }
+audioUrl=URL.createObjectURL(await resp.blob());
+} else {
+const voice=prefs.voices[ch.id];
+if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return; }
+if (!key){ voiceFail('nokey','语音 Key 没填'); return; }
+const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
+.replace(/\/compatible-mode\/v1$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
+const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
+const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
+input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
+instruction:style.instruction,language_hints:['zh']}};
+window.__ttsLast={provider:'bailian',url,model:body.model,voice,text};
+const resp=await fetch(url,{method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+body:JSON.stringify(body)});
+const j=await resp.json().catch(()=>null);
+if (!resp.ok || !j || !j.output || !j.output.audio || !j.output.audio.url){
+const code=(j&&(j.code||j.output&&j.output.code))||resp.status;
+const msg=(j&&(j.message||j.output&&j.output.message))||'';
+throw new Error('百炼返回 '+code+(msg?'：'+String(msg).slice(0,140):'')
++((resp.status===401||resp.status===403)?'（多半是语音 Key 不对）':'')
++(resp.status===400?'（检查音色 ID 和模型是否匹配）':''));
+}
+audioUrl=j.output.audio.url;
+}
+if (token!==voiceToken) return; // 已推进/离开，丢弃
+voiceAudio=new Audio(audioUrl);
+voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试'));
+}catch(e){
+if (token!==voiceToken) return;
+if (e instanceof TypeError) voiceFail('cors','连不上语音接口（网络不通或跨域被拦），检查语音 Base');
+else voiceFail('api',String(e&&e.message||e));
+}
+}
+
 /* ================= 对话系统 ================= */
 const dlg=document.getElementById('dialog'), dlgName=document.getElementById('dlgName'),
 dlgText=document.getElementById('dlgText'), dlgNext=document.getElementById('dlgNext'),
@@ -449,8 +635,10 @@ askAI(id, first
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
+stopVoice();
 talkingTo=null; lineQueue=[]; currentOptions=null;
 dlg.style.display='none'; optsBox.style.display='none';
+saveState();
 }
 document.getElementById('btnLeave').onclick=closeDialog;
 
@@ -461,6 +649,8 @@ else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
 if (line.expr) setExpr(ch.id,line.expr);}
 fullLine=line.text; typing=true; dlgNext.className='';
+pushLog(line.who==='narrate'?'旁白':(ch?ch.name:line.who), line.text);
+speakLine(line);
 let i=0; dlgText.textContent='';
 clearInterval(typeTimer);
 typeTimer=setInterval(()=>{
@@ -469,6 +659,7 @@ if (i>=fullLine.length){ clearInterval(typeTimer); typing=false; dlgNext.classNa
 },26);
 }
 function advance(){
+stopVoice();
 if (typing){ clearInterval(typeTimer); typing=false;
 dlgText.textContent=fullLine; dlgNext.className='on'; return;}
 if (lineQueue.length){ showLine(lineQueue.shift()); return;}
@@ -494,6 +685,7 @@ b.textContent = opt;
 b.onclick=()=>{
 optsBox.style.display='none';
 if (!talkingTo) return;
+pushLog(profile.name,b.textContent);
 askAI(talkingTo, b.textContent);
 };
 optsBox.appendChild(b);
@@ -503,6 +695,7 @@ function sendFree(){
 const text=dlgInput.value.trim();
 if (!text ||!talkingTo || busy) return;
 dlgInput.value='';
+pushLog(profile.name,text);
 askAI(talkingTo, text);
 }
 document.getElementById('btnSend').onclick=sendFree;
@@ -514,7 +707,7 @@ const ch=CHARACTERS.find(c=>c.id===id);
 const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
 return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
-放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家是刚转学来的转校生，站在你面前和你说话，也可能随时走开。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
+放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
 
 ${ch.persona}
 性格和说话方式严格按上面来，不要变成客服腔，不要提自己是 AI。
@@ -593,16 +786,39 @@ optsBox.appendChild(b);
 /* ================= 设置与开始 ================= */
 const settingsMask=document.getElementById('settingsMask');
 let settingsRequired=false; // true=没填 Key 不许关、保存后直接进游戏
+let genderSel=profile.gender;
+function syncGenderBtns(){
+document.getElementById('genderM').classList.toggle('on',genderSel==='m');
+document.getElementById('genderF').classList.toggle('on',genderSel==='f');
+}
+document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns(); };
+document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); };
 function openSettings(required){
 settingsRequired=!!required;
+document.getElementById('cfgPlayerName').value=profileSet?profile.name:'';
+genderSel=profile.gender; syncGenderBtns();
 document.getElementById('cfgBase').value=cfg.base;
 document.getElementById('cfgKey').value=cfg.key;
 document.getElementById('cfgModel').value=cfg.model;
-document.getElementById('settingsTitle').textContent=required?'🔑 先填 API 才能开始':'⚙ AI 设置';
+document.getElementById('cfgSens').value=prefs.sens;
+document.getElementById('sensVal').textContent='×'+Number(prefs.sens).toFixed(1);
+document.getElementById('cfgQuality').value=prefs.quality;
+document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
+document.getElementById('cfgTtsProvider').value=prefs.ttsProvider;
+document.getElementById('cfgTtsBase').value=prefs.ttsBase;
+document.getElementById('cfgTtsKey').value=prefs.ttsKey;
+document.getElementById('cfgTtsModel').value=prefs.ttsModel;
+document.getElementById('cfgVoiceZnyx').value=prefs.voices.znyx;
+document.getElementById('cfgVoiceCyjg').value=prefs.voices.cyjg;
+document.getElementById('cfgVoiceLjy').value=prefs.voices.ljy;
+document.getElementById('settingsTitle').textContent=!required?'⚙ AI 设置'
+:(!cfg.key?'🔑 先填 API 才能开始':'先告诉她们你是谁');
 document.getElementById('btnCloseCfg').style.display=required?'none':'';
-document.getElementById('settingsHint').textContent=required
-?'每一句话都由 AI 生成，所以进游戏前必须先填好 API。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
-:'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。';
+document.getElementById('settingsHint').textContent=!required
+?'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
+:(!cfg.key
+?'每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
+:'填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。');
 settingsMask.style.display='flex';
 syncFullscreenBtn();
 const mStat=document.getElementById('modelFetchStat');
@@ -615,6 +831,24 @@ cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-a
 key:cleanApiKey(document.getElementById('cfgKey').value),
 model:document.getElementById('cfgModel').value.trim()||'agnes-3.0-flash'};
 if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElementById('cfgKey').focus(); return; }
+profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel };
+profileSet=true;
+localStorage.setItem('xyl3d_player',JSON.stringify(profile));
+loadAvatarTex();
+prefs.sens=parseFloat(document.getElementById('cfgSens').value)||1;
+prefs.quality=document.getElementById('cfgQuality').value;
+prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
+prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
+prefs.ttsBase=document.getElementById('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
+prefs.ttsKey=cleanApiKey(document.getElementById('cfgTtsKey').value);
+prefs.ttsModel=document.getElementById('cfgTtsModel').value.trim()
+||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
+prefs.voices={ znyx:document.getElementById('cfgVoiceZnyx').value.trim(),
+cyjg:document.getElementById('cfgVoiceCyjg').value.trim(),
+ljy:document.getElementById('cfgVoiceLjy').value.trim() };
+voiceWarned={};
+savePrefs(); applyQuality();
+if (!prefs.voiceOn) stopVoice();
 localStorage.setItem('xyl3d_ai_cfg',JSON.stringify(cfg));
 settingsMask.style.display='none';
 if (settingsRequired &&!started) startGame();
@@ -692,14 +926,89 @@ btnFetchModels.disabled=false;
 };
 function startGame(){
 started=true;
+document.body.classList.add('started');
 document.getElementById('startMask').style.display='none';
 document.getElementById('joy').style.display='';
 toast('走近人物，按 E 或点她对话');
 }
 document.getElementById('btnStart').onclick=()=>{
-if (!cfg.key){ openSettings(true); return; }
+if (!cfg.key || !profileSet){ openSettings(true); return; }
 startGame();
 };
+
+/* ---- 画质 / 面板 / 动作按钮 / 自动存档 ---- */
+function applyQuality(){
+const q=prefs.quality;
+renderer.setPixelRatio(q==='low'?1:q==='mid'?Math.min(devicePixelRatio,1.25):Math.min(devicePixelRatio,IS_TOUCH?1.6:2));
+sunLight.castShadow = q!=='low';
+}
+applyQuality();
+document.getElementById('cfgSens').addEventListener('input',e=>{
+document.getElementById('sensVal').textContent='×'+Number(e.target.value).toFixed(1);
+});
+document.getElementById('btnVoiceTest').onclick=()=>{
+// 用当前表单值试听（不保存也能听）
+const bak=JSON.parse(JSON.stringify(prefs));
+prefs.voiceOn=true;
+prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
+prefs.ttsBase=document.getElementById('cfgTtsBase').value.trim()||prefs.ttsBase;
+prefs.ttsKey=cleanApiKey(document.getElementById('cfgTtsKey').value);
+prefs.ttsModel=document.getElementById('cfgTtsModel').value.trim()||prefs.ttsModel;
+prefs.voices={ znyx:document.getElementById('cfgVoiceZnyx').value.trim(),
+cyjg:document.getElementById('cfgVoiceCyjg').value.trim(),
+ljy:document.getElementById('cfgVoiceLjy').value.trim() };
+voiceWarned={};
+speakLine({who:'ljy',text:'喂喂，听得见吗？我是李佳瑜，本班情报中心！'}).finally(()=>{
+Object.assign(prefs,bak); prefs.voices=bak.voices;
+});
+};
+document.getElementById('btnResetSave').onclick=()=>{
+if (!confirm('重置存档？好感、对话记录、位置和名字性别都会清掉，API 配置保留。')) return;
+['xyl3d_aff','xyl3d_hist','xyl3d_log','xyl3d_pos','xyl3d_player'].forEach(k=>localStorage.removeItem(k));
+location.reload();
+};
+// 剧情记录面板
+document.getElementById('btnLog').onclick=()=>{
+const list=document.getElementById('logList');
+if (!logEntries.length) list.innerHTML='<div class="empty">还没有聊过天，走近她们说说话吧</div>';
+else list.innerHTML=logEntries.map(e=>{
+const ch=CHARACTERS.find(c=>c.name===e.who);
+const color=ch?ch.color:(e.who==='旁白'?'#9a8fc0':'#ffd9a0');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+return `<div><span class="who" style="color:${color}">${esc(e.who)}</span>${esc(e.text)}</div>`;
+}).join('');
+document.getElementById('logMask').style.display='flex';
+list.scrollTop=list.scrollHeight;
+};
+document.getElementById('btnCloseLog').onclick=()=>document.getElementById('logMask').style.display='none';
+// 主角面板
+document.getElementById('btnProfile').onclick=()=>{
+document.getElementById('profileBody').innerHTML=
+`<div>名字：<b>${profile.name}</b></div>
+<div>性别：${profile.gender==='f'?'♀ 女生':'♂ 男生'}（转校生）</div>
+<div style="margin-top:8px;color:#d9c6ff;letter-spacing:2px;font-size:13px">💗 好感总览</div>`+
+CHARACTERS.map(ch=>`<div><span style="color:${ch.color}">●</span> ${ch.name}　${aff[ch.id]} / 100</div>`).join('');
+document.getElementById('profileMask').style.display='flex';
+};
+document.getElementById('btnCloseProfile').onclick=()=>document.getElementById('profileMask').style.display='none';
+// 手机动作按钮
+const bindHold=(id,on,off)=>{
+const el=document.getElementById(id);
+el.addEventListener('pointerdown',e=>{ e.preventDefault(); on(); el.classList.add('on'); });
+const end=()=>{ if(off)off(); el.classList.remove('on'); };
+el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end); el.addEventListener('pointerleave',end);
+};
+document.getElementById('btnView').onclick=()=>{ if(started) toggleView(); };
+bindHold('btnJump',()=>tryJump());
+bindHold('btnRun',()=>{ touchRun=true; },()=>{ touchRun=false; });
+document.getElementById('btnCrouch').onclick=e=>{
+crouchToggle=!crouchToggle;
+e.currentTarget.classList.toggle('on',crouchToggle);
+};
+// 自动存档：定时 + 关页面
+setInterval(()=>{ if (started) saveState(); },3000);
+addEventListener('beforeunload',saveState);
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) saveState(); });
 
 /* ---- 全屏与强制横屏 ---- */
 const fsBtn=document.getElementById('btnFullscreen');
@@ -787,4 +1096,10 @@ renderer.setSize(innerWidth,innerHeight);
 window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
+get profile(){return profile;}, systemPrompt,
+get viewMode(){return viewMode;}, toggleView, tryJump,
+get stamina(){return stamina;}, get exhausted(){return exhausted;},
+get jumpY(){return jumpY;}, get grounded(){return grounded;},
+get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
+get prefs(){return prefs;}, speakLine, stopVoice, saveState, avatarGroup, avatarMat,
 get talkingTo(){return talkingTo;}};
