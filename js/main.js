@@ -28,7 +28,8 @@ let started = false, talkingTo = null, busy = false;
 
 /* ================= 场景 ================= */
 const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const IS_TOUCH = matchMedia('(pointer:coarse)').matches;
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.6:2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -318,7 +319,7 @@ const joyVec={x:0,y:0};
 {
 const joy=document.getElementById('joy'), knob=document.getElementById('joyKnob');
 let jid=null;
-joy.addEventListener('pointerdown',e=>{ jid=e.pointerId; joy.setPointerCapture(jid); move(e);});
+joy.addEventListener('pointerdown',e=>{ jid=e.pointerId; try{joy.setPointerCapture(jid)}catch(e){} move(e);});
 joy.addEventListener('pointermove',e=>{ if(e.pointerId===jid) move(e);});
 const end=e=>{ if(e.pointerId===jid){ jid=null; joyVec.x=joyVec.y=0;
 knob.style.transform='translate(-50%,-50%)';}};
@@ -651,6 +652,7 @@ toast(cfg.key?'AI 已接入，走近她们聊聊吧':'已保存，未填 Key 时
 document.getElementById('btnStart').onclick=()=>{
 started=true;
 document.getElementById('startMask').style.display='none';
+  document.getElementById('joy').style.display='';
 toast('走近人物，按 E 或点她对话');
 };
 

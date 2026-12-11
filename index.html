@@ -6,8 +6,9 @@
 <title>学院路物语 3D 预览版</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{width:100%;height:100%;overflow:hidden;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
-  #scene{position:fixed;inset:0}
+  html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
+  #scene{position:fixed;inset:0;touch-action:none}
+  #scene canvas{touch-action:none}
   canvas{display:block}
   /* 人物名字牌 */
   .nameplate{position:fixed;transform:translate(-50%,-100%);pointer-events:none;text-align:center;z-index:5;transition:opacity .2s}
@@ -30,7 +31,7 @@
   #btnSettings{position:fixed;top:12px;left:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);color:#e8dcff;border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px)}
   #btnSettings:hover{background:rgba(60,40,100,.8)}
   /* 对话框 */
-  #dialog{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;width:min(860px,94vw);z-index:30;display:none}
+  #dialog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(860px,94vw);z-index:30;display:none}
   #dlgBox{background:linear-gradient(180deg,rgba(26,18,48,.88),rgba(16,10,34,.93));border:1px solid rgba(200,170,255,.45);border-radius:14px;padding:20px 24px 14px;box-shadow:0 10px 40px rgba(0,0,0,.55);cursor:pointer;position:relative;backdrop-filter:blur(8px)}
   #dlgName{position:absolute;top:-14px;left:20px;background:linear-gradient(90deg,#7b4fd0,#a06be0);border-radius:8px;padding:3px 16px;font-size:14px;font-weight:700;letter-spacing:2px;box-shadow:0 3px 10px rgba(0,0,0,.4)}
   #dlgText{font-size:17px;line-height:1.75;min-height:60px;text-shadow:0 1px 2px #000;white-space:pre-wrap}
@@ -71,10 +72,33 @@
   #joy{position:fixed;left:26px;bottom:110px;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.3);z-index:25;display:none;touch-action:none}
   #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;border-radius:50%;background:rgba(200,170,255,.55);transform:translate(-50%,-50%)}
   #toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:40;background:rgba(24,16,48,.9);border:1px solid rgba(200,170,255,.5);border-radius:10px;padding:9px 20px;font-size:14px;display:none}
+  @media (pointer:coarse){ #joy{display:block} }
   @media (max-width:640px){
-    #affPanel{min-width:138px;padding:8px 10px}
-    #dlgText{font-size:15px;min-height:54px}
-    #joy{display:block}
+    #affPanel{width:158px;padding:7px 10px;top:calc(10px + env(safe-area-inset-top));right:10px}
+    #affPanel h4{font-size:11px;margin-bottom:3px}
+    .affRow{font-size:12px;gap:5px}
+    .affRow .who{width:42px}
+    #btnSettings{top:calc(10px + env(safe-area-inset-top));left:10px;padding:8px 12px}
+    #dialog{bottom:calc(10px + env(safe-area-inset-bottom));width:96vw}
+    #dlgBox{padding:16px 16px 10px}
+    #dlgText{font-size:16px;min-height:66px;line-height:1.65}
+    #dlgInput{font-size:16px;padding:11px 12px}
+    .dlgBtn{padding:11px 16px;font-size:15px}
+    #options{top:34%;width:92vw;gap:10px}
+    .optBtn{padding:16px 18px;font-size:16px}
+    #joy{bottom:calc(222px + env(safe-area-inset-bottom));left:18px;width:112px;height:112px}
+    #startMask{justify-content:flex-start;overflow-y:auto;padding-top:9vh}
+    #startMask .how{font-size:13.5px;padding:12px 16px;line-height:1.9}
+    #btnStart{padding:15px 44px}
+    .nameplate .nm{font-size:12px;padding:2px 9px}
+  }
+  @media (max-height:500px) and (orientation:landscape){
+    #joy{bottom:24px}
+    #options{top:30%}
+    .optBtn{padding:10px 16px}
+    #dlgText{min-height:44px}
+    #startMask{padding-top:4vh}
+    #startMask .how{display:none}
   }
 </style>
 </head>
@@ -105,7 +129,7 @@
   </div>
 </div>
 
-<div id="joy"><div id="joyKnob"></div></div>
+<div id="joy" style="display:none"><div id="joyKnob"></div></div>
 
 <div id="startMask">
   <h1>学院路物语</h1>
