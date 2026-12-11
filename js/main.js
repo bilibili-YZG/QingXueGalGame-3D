@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /* ================= 配置 ================= */
-// 贴图来源：默认线上热链原站半身立绘；?sprites=local 时用本地全身图 assets/
-const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'local'? 'local': 'remote';
+// 贴图来源：默认本地全身图 assets/；?sprites=remote 时热链原站半身立绘
+const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'remote'? 'remote': 'local';
 const REMOTE_BASE = 'https://aigal.slpd.club/assets/sprites/';
 const CHARACTERS = [
 { id:'znyx', name:'张宁远', color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_',
@@ -35,6 +35,22 @@ ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-fl
 voices:{znyx:'',cyjg:'',ljy:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:''}, prefs.voices||{});
 function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
+// 对话朗读/请求前现读最新保存的语音配置，设置改完立即生效，不吃旧缓存
+function reloadPrefs(){ try{ const saved=JSON.parse(localStorage.getItem('xyl3d_prefs')||'null');
+if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:''},saved.voices||{}); } }catch(e){} }
+// 把设置表单里的语音字段同步进 prefs 并保存（改动即生效，不用等点保存）
+function syncVoicePrefsFromForm(){
+const g=id=>document.getElementById(id);
+if (!g('cfgVoiceLang')) return;
+prefs.voiceOn=g('cfgVoiceOn').value==='on';
+prefs.ttsProvider=g('cfgTtsProvider').value;
+prefs.voiceLang=g('cfgVoiceLang').value;
+prefs.ttsBase=g('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
+prefs.ttsKey=cleanApiKey(g('cfgTtsKey').value);
+prefs.ttsModel=g('cfgTtsModel').value.trim()||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
+prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim() };
+voiceWarned={}; savePrefs();
+}
 // 自动存档恢复：对话上下文 / 剧情记录 / 位置视角
 try{ const h=JSON.parse(localStorage.getItem('xyl3d_hist')||'null');
 if (h) for (const k in histories) if (Array.isArray(h[k])) histories[k]=h[k].slice(-30); }catch(e){}
@@ -559,6 +575,7 @@ console.warn('[voice]',kind,msg);
 if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
 }
 async function speakLine(line){
+reloadPrefs();
 stopVoice();
 if (!prefs.voiceOn || !line || line.who==='narrate') return;
 const ch=CHARACTERS.find(c=>c.id===line.who);
@@ -566,6 +583,8 @@ if (!ch) return;
 const style=VOICE_STYLE[ch.id]||{rate:1,pitch:1,openai:'nova',instruction:''};
 // 语音语言选日语时读 AI 附带的日语版台词（ja 字段），没有就回退中文
 const useJa=prefs.voiceLang==='ja' && line.ja;
+if (prefs.voiceLang==='ja' && !line.ja && !voiceWarned.noja){ voiceWarned.noja=true;
+toast('AI 这句没给日语版，先读中文；下一句会自动要求它补日语'); }
 const text=String((useJa?line.ja:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
 if (!text) return;
 const token=voiceToken;
@@ -584,11 +603,38 @@ if (!resp.ok){ const t=await resp.text().catch(()=>'');
 throw new Error('返回 '+resp.status+(resp.status===401?'（语音 Key 不对）':'')+(t?'：'+String(t).slice(0,140):'')); }
 audioUrl=URL.createObjectURL(await resp.blob());
 } else {
-const voice=prefs.voices[ch.id];
+const ttsModel=prefs.ttsModel||'cosyvoice-v3.5-flash';
+const isMiniMax=/^MiniMax\//i.test(ttsModel);
+let voice=prefs.voices[ch.id];
+if (!voice && isMiniMax) voice='female-shaonv'; // MiniMax 系统音色兜底
 if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return; }
 if (!key){ voiceFail('nokey','语音 Key 没填'); return; }
+if (isMiniMax && /^cosyvoice-/i.test(voice)){
+voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 音色 ID，和 MiniMax 模型不通用，换 MiniMax 音色（如 female-shaonv）或把模型改回 CosyVoice'); return; }
 const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
 .replace(/\/(compatible-mode\/v1|api\/v1)$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
+if (isMiniMax){
+// 百炼第三方 MiniMax：走 multimodal-generation，voice_setting.voice_id，output_format=url
+const url=base+'/api/v1/services/aigc/multimodal-generation/generation';
+const body={model:ttsModel,input:{text,
+voice_setting:{voice_id:voice,speed:style.rate,vol:1,pitch:Math.round((style.pitch-1)*10)},
+audio_setting:{sample_rate:32000,bitrate:128000,format:'mp3',channel:1},
+language_boost:useJa?'Japanese':'Chinese',output_format:'url'}};
+window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text};
+const resp=await fetch(url,{method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+body:JSON.stringify(body)});
+const j=await resp.json().catch(()=>null);
+const audio=j&&j.output&&j.output.data&&j.output.data.audio;
+if (!resp.ok || !audio){
+const code=(j&&((j.output&&j.output.base_resp&&j.output.base_resp.status_code)||j.code))||resp.status;
+const msg=(j&&((j.output&&j.output.base_resp&&j.output.base_resp.status_msg)||j.message))||'';
+throw new Error('百炼 MiniMax 返回 '+code+(msg?'：'+String(msg).slice(0,140):'')
++((resp.status===401||resp.status===403)?'（多半是语音 Key 不对）':'')
++(resp.status===400?'（检查音色 ID 是否为 MiniMax 音色）':'')); }
+audioUrl=/^https?:\/\//.test(audio)?audio:URL.createObjectURL(new Blob(
+[Uint8Array.from(audio.match(/../g).map(h=>parseInt(h,16)))],{type:'audio/mpeg'}));
+} else {
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
 input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
@@ -606,6 +652,7 @@ throw new Error('百炼返回 '+code+(msg?'：'+String(msg).slice(0,140):'')
 +(resp.status===400?'（检查音色 ID 和模型是否匹配）':''));
 }
 audioUrl=j.output.audio.url;
+}
 }
 if (token!==voiceToken) return; // 已推进/离开，丢弃
 voiceAudio=new Audio(audioUrl);
@@ -707,7 +754,7 @@ dlgInput.addEventListener('keydown',e=>{ if(e.key==='Enter') sendFree(); e.stopP
 function systemPrompt(id){
 const ch=CHARACTERS.find(c=>c.id===id);
 const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
-const jaMode=prefs.voiceLang==='ja';
+reloadPrefs(); const jaMode=prefs.voiceLang==='ja';
 return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
 放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
@@ -737,7 +784,7 @@ if (!obj.options.length) obj.options=['嗯，然后呢？','哈哈，真的假�
 obj.affection=(obj.affection&&typeof obj.affection==='object')?obj.affection:{};
 return obj;
 }
-async function askAI(id, playerText){
+async function askAI(id, playerText, jaRetried){
 if (busy) return;
 busy=true;
 optsBox.style.display='none';
@@ -764,6 +811,11 @@ if(!resp.ok) throw new Error('HTTP '+resp.status);
 const data=await resp.json();
 const raw=data.choices?.[0]?.message?.content||'';
 const turn=parseTurnJSON(raw);
+reloadPrefs();
+if (prefs.voiceLang==='ja' && !jaRetried && turn.lines.some(l=>l.who!=='narrate' && !l.ja)){
+stopThink(); busy=false;
+return askAI(id, playerText+'\n（系统提醒：上一回合你漏了 ja 字段。本回合每句角色台词必须带 ja 日语版，重新回复）', true);
+}
 hist.push({role:'assistant',content:raw});
 stopThink();
 if (talkingTo===id) playTurn(id,turn);
@@ -863,6 +915,12 @@ if (settingsRequired &&!started) startGame();
 else toast('AI 已接入，走近她们聊聊吧');
 settingsRequired=false;
 };
+// 语音相关字段改动即自动保存，关设置不点保存也立即生效
+['cfgVoiceOn','cfgTtsProvider','cfgVoiceLang','cfgTtsBase','cfgTtsKey','cfgTtsModel',
+'cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy'].forEach(id=>{
+const el=document.getElementById(id);
+if (el){ el.addEventListener('change',syncVoicePrefsFromForm); el.addEventListener('input',syncVoicePrefsFromForm); }
+});
 /* ---- 获取模型列表：GET {Base}/models（口径同原版 ai-engine fetchModels）---- */
 /* Key 清洗同原版：手机粘贴带进的全角/中文/零宽字符会让 fetch 直接抛
    ISO-8859-1 错误，只留可打印 ASCII，合法 Key 原样不动 */
@@ -1041,25 +1099,14 @@ document.getElementById('cfgSens').addEventListener('input',e=>{
 document.getElementById('sensVal').textContent='×'+Number(e.target.value).toFixed(1);
 });
 document.getElementById('btnVoiceTest').onclick=()=>{
-// 用当前表单值试听（不保存也能听）
-const bak=JSON.parse(JSON.stringify(prefs));
+// 用当前表单值试听，并同步保存（试听什么样，对话就什么样）
+syncVoicePrefsFromForm();
 prefs.voiceOn=true;
-prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
-prefs.voiceLang=document.getElementById('cfgVoiceLang').value;
-prefs.ttsBase=document.getElementById('cfgTtsBase').value.trim()||prefs.ttsBase;
-prefs.ttsKey=cleanApiKey(document.getElementById('cfgTtsKey').value);
-prefs.ttsModel=document.getElementById('cfgTtsModel').value.trim()||prefs.ttsModel;
-prefs.voices={ znyx:document.getElementById('cfgVoiceZnyx').value.trim(),
-cyjg:document.getElementById('cfgVoiceCyjg').value.trim(),
-ljy:document.getElementById('cfgVoiceLjy').value.trim() };
-voiceWarned={};
 // 试听用第一个填了音色的人（只填张宁远也能听）
 const testLines={znyx:'……听得见吗？我是张宁远。',cyjg:'听得见吗？我是常一江。',ljy:'喂喂，听得见吗？我是李佳瑜，本班情报中心！'};
 const testJa={znyx:'……聞こえる？張寧遠よ。',cyjg:'聞こえる？常一江だよ。',ljy:'ねえねえ、聞こえる？李佳瑜、このクラスの情報センターよ！'};
 const testWho=['znyx','cyjg','ljy'].find(id=>prefs.voices[id])||'ljy';
-speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho]}).finally(()=>{
-Object.assign(prefs,bak); prefs.voices=bak.voices;
-});
+speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho]});
 };
 document.getElementById('btnResetSave').onclick=()=>{
 if (!confirm('重置存档？好感、对话记录、位置和名字性别都会清掉，API 配置保留。')) return;
