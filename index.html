@@ -68,6 +68,19 @@
   #btnSaveCfg{background:linear-gradient(90deg,#7b4fd0,#a06be0)}
   #btnCloseCfg{background:rgba(255,255,255,.15)}
   #settingsBox .hint{font-size:12px;color:rgba(255,255,255,.5);line-height:1.7;margin-top:14px}
+  #settingsBox .row2{display:flex;gap:10px;margin-top:12px}
+  #settingsBox .row2 button{flex:1;border:1px solid rgba(200,170,255,.5);background:rgba(255,255,255,.08);border-radius:9px;padding:10px;font-size:14px;cursor:pointer;color:#e8dcff}
+  #settingsBox .row2 button:hover{background:rgba(123,79,208,.5)}
+  #btnStartFullscreen{margin-top:14px;background:rgba(255,255,255,.12);border:1px solid rgba(200,170,255,.5);color:#e8dcff;border-radius:999px;padding:9px 26px;font-size:14px;cursor:pointer}
+  #btnStartFullscreen:hover{background:rgba(123,79,208,.6)}
+  /* 竖屏提示遮罩 */
+  #rotateMask{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 60%,#3d2666,#120a26 78%);text-align:center;padding:24px}
+  #rotateMask .phone{width:44px;height:80px;border:4px solid #d9c6ff;border-radius:11px;position:relative;animation:rotatePhone 1.8s ease-in-out infinite}
+  #rotateMask .phone::after{content:'';position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:16px;height:4px;border-radius:2px;background:#d9c6ff}
+  @keyframes rotatePhone{0%,25%{transform:rotate(0)}55%,80%{transform:rotate(90deg)}100%{transform:rotate(90deg)}}
+  #rotateMask h2{margin-top:20px;font-size:22px;letter-spacing:3px}
+  #rotateMask p{margin-top:10px;color:#c9b3f5;font-size:14px;line-height:1.8}
+  #btnRotateLandscape{margin-top:26px;background:linear-gradient(90deg,#7b4fd0,#c05fd0);border:none;color:#fff;font-size:16px;font-weight:700;letter-spacing:2px;border-radius:999px;padding:13px 40px;cursor:pointer}
   /* 虚拟摇杆 */
   #joy{position:fixed;left:26px;bottom:110px;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.3);z-index:25;display:none;touch-action:none}
   #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;border-radius:50%;background:rgba(200,170,255,.55);transform:translate(-50%,-50%)}
@@ -141,12 +154,13 @@
     移动端：左下摇杆移动，拖动屏幕转视角，点人物对话
   </div>
   <button id="btnStart">开 始 漫 步</button>
-  <div class="note">展示版本 · 填入自己的 API Key 可接入 AI 对话，不填也能用演示台词游玩</div>
+  <button id="btnStartFullscreen">⛶ 全屏游玩</button>
+  <div class="note">展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key</div>
 </div>
 
 <div id="settingsMask">
   <div id="settingsBox">
-    <h3>⚙ AI 设置</h3>
+    <h3 id="settingsTitle">⚙ AI 设置</h3>
     <label>接口地址 Base</label>
     <input id="cfgBase" type="text" placeholder="https://api.agnes-ai.cn/v1">
     <label>API Key</label>
@@ -157,10 +171,25 @@
       <button id="btnSaveCfg">保存</button>
       <button id="btnCloseCfg">关闭</button>
     </div>
-    <div class="hint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。不填 Key 时使用内置演示台词。</div>
+    <div class="row2">
+      <button id="btnFullscreen">进入全屏</button>
+      <button id="btnLandscape">强制横屏</button>
+    </div>
+    <div class="hint" id="settingsHint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。</div>
   </div>
 </div>
 
+<div id="rotateMask">
+  <div class="phone"></div>
+  <h2>请旋转设备横屏游玩</h2>
+  <p>学院路的黄昏，横屏看才完整。<br>转到横屏后会自动继续。</p>
+  <button id="btnRotateLandscape">强制横屏</button>
+</div>
+
+<script>
+if (innerHeight>innerWidth) document.getElementById('rotateMask').style.display='flex';
+addEventListener('resize',function(){document.getElementById('rotateMask').style.display=innerHeight>innerWidth?'flex':'none';});
+</script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
 </script>

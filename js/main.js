@@ -21,7 +21,6 @@ return REMOTE_BASE + ch.remotePrefix + expr + '.webp';
 /* ================= 状态 ================= */
 const aff = Object.assign({znyx:10, cyjg:15, ljy:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
 const histories = { znyx:[], cyjg:[], ljy:[]}; // 每人对话上下文（AI 模式）
-const demoStep = { znyx:0, cyjg:0, ljy:0};
 let cfg = Object.assign({base:'https://api.agnes-ai.cn/v1', key:'', model:'agnes-3.0-flash'},
 JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
 let started = false, talkingTo = null, busy = false;
@@ -297,23 +296,28 @@ if (e.code==='Escape' && talkingTo) closeDialog();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
 
-let dragging=false, dragMoved=0, lastX=0, lastY=0, downAt=0;
+let dragging=false, dragId=null, dragMoved=0, lastX=0, lastY=0, downAt=0;
 renderer.domElement.addEventListener('pointerdown',e=>{
-dragging=true; dragMoved=0; lastX=e.clientX; lastY=e.clientY; downAt=performance.now();
+if (dragging) return; // 已有手指在拖视角，其他手指（摇杆等）不许抢
+dragging=true; dragId=e.pointerId; dragMoved=0; lastX=e.clientX; lastY=e.clientY; downAt=performance.now();
 });
 addEventListener('pointermove',e=>{
-if(!dragging ||!started) return;
+if(!dragging || e.pointerId!==dragId ||!started) return;
 const dx=e.clientX-lastX, dy=e.clientY-lastY;
 dragMoved+=Math.abs(dx)+Math.abs(dy);
 player.yaw -= dx*0.0042;
 player.pitch = THREE.MathUtils.clamp(player.pitch - dy*0.0035, -0.9, 0.9);
 lastX=e.clientX; lastY=e.clientY;
 });
-addEventListener('pointerup',e=>{
-if (dragging && started && dragMoved<6 && performance.now()-downAt<400
+function endDrag(e){
+if (!dragging || e.pointerId!==dragId) return;
+if (started && dragMoved<6 && performance.now()-downAt<400
 && e.target===renderer.domElement) clickChar(e.clientX,e.clientY);
-dragging=false;
-});
+dragging=false; dragId=null;
+}
+addEventListener('pointerup',endDrag);
+addEventListener('pointercancel',endDrag);
+addEventListener('blur',()=>{ dragging=false; dragId=null; for(const k in keys) keys[k]=false; });
 // 虚拟摇杆
 const joyVec={x:0,y:0};
 {
@@ -432,20 +436,17 @@ optsBox=document.getElementById('options'), dlgInput=document.getElementById('dl
 let lineQueue=[], currentOptions=null, typing=false, typeTimer=null, fullLine='';
 
 function openDialog(id){
+if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
 talkingTo=id;
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
 // 面向她
 player.yaw = Math.atan2(-(ch.pos[0]-player.pos.x), -(ch.pos[1]-player.pos.z));
 player.pitch = -0.03;
-if (histories[id].length===0 && demoStep[id]===0 &&!cfg.key){
-playTurn(id, DEMO[id][0]);
-} else if (!cfg.key){
-playTurn(id, DEMO[id][Math.min(demoStep[id],DEMO[id].length-1)]);
-} else {
-askAI(id, histories[id].length? '（玩家又走回来找你了，接着刚才的话题自然地打个招呼）'
-: '（玩家刚走近你，主动打个招呼，开启话题）');
-}
+const first = histories[id].length===0;
+askAI(id, first
+? `（这是玩家第一次走近你。当前好感度 ${aff[id]}/100。主动打个招呼、自我介绍一下，开启一个话题）`
+: `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
 talkingTo=null; lineQueue=[]; currentOptions=null;
@@ -489,14 +490,11 @@ function showOptions(options){
 optsBox.innerHTML=''; optsBox.style.display='flex';
 for (const opt of options){
 const b=document.createElement('button'); b.className='optBtn';
-b.textContent = typeof opt==='string'? opt: opt.text;
+b.textContent = opt;
 b.onclick=()=>{
 optsBox.style.display='none';
 if (!talkingTo) return;
-if (typeof opt==='object' && opt.reply){ // 演示模式
-demoStep[talkingTo]=Math.min(demoStep[talkingTo]+1, DEMO[talkingTo].length-1);
-playTurn(talkingTo, opt.replyFn?opt.replyFn():opt.reply);
-} else askAI(talkingTo, b.textContent);
+askAI(talkingTo, b.textContent);
 };
 optsBox.appendChild(b);
 }
@@ -505,12 +503,7 @@ function sendFree(){
 const text=dlgInput.value.trim();
 if (!text ||!talkingTo || busy) return;
 dlgInput.value='';
-if (cfg.key) askAI(talkingTo, text);
-else {
-const id=talkingTo;
-demoStep[id]=Math.min(demoStep[id]+1, DEMO[id].length-1);
-playTurn(id, DEMO[id][demoStep[id]]);
-}
+askAI(talkingTo, text);
 }
 document.getElementById('btnSend').onclick=sendFree;
 dlgInput.addEventListener('keydown',e=>{ if(e.key==='Enter') sendFree(); e.stopPropagation();});
@@ -521,7 +514,7 @@ const ch=CHARACTERS.find(c=>c.id===id);
 const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
 return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
-放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家是刚转学来的转校生，站在你面前和你说话，也可能随时走开。
+放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家是刚转学来的转校生，站在你面前和你说话，也可能随时走开。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
 
 ${ch.persona}
 性格和说话方式严格按上面来，不要变成客服腔，不要提自己是 AI。
@@ -554,8 +547,13 @@ optsBox.style.display='none';
 const ch=CHARACTERS.find(c=>c.id===id);
 dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
-dlgText.textContent='……'; dlgNext.textContent='';
+dlgNext.textContent='';
 setExpr(id,'nrm');
+// 思考中指示
+let dots=0;
+dlgText.textContent='思考中';
+const thinkTimer=setInterval(()=>{ dots=(dots+1)%4; dlgText.textContent='思考中'+'·'.repeat(dots); },350);
+const stopThink=()=>clearInterval(thinkTimer);
 const hist=histories[id];
 hist.push({role:'user',content:playerText});
 try{
@@ -570,91 +568,116 @@ const data=await resp.json();
 const raw=data.choices?.[0]?.message?.content||'';
 const turn=parseTurnJSON(raw);
 hist.push({role:'assistant',content:raw});
+stopThink();
 if (talkingTo===id) playTurn(id,turn);
 }catch(err){
 hist.pop();
+stopThink();
 if (talkingTo===id){
-playTurn(id,{lines:[{who:'narrate',text:`（AI 连接出了点问题：${err.message}。检查一下右上角…不，左上角的 AI 设置，或者先用演示台词聊。）`}],
-options:['再试一次','算了，我先逛逛']});
-// 把“再试一次”接回 AI
-currentOptions=null;
-const retry=()=>{
+dlgName.textContent='系统';
+dlgName.style.background='#8a3b5e';
+dlgText.textContent=`AI 请求失败：${err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`;
+dlgNext.textContent='';
 optsBox.innerHTML=''; optsBox.style.display='flex';
-for (const [label,fn] of [['再试一次',()=>askAI(id,playerText)],
-['算了，我先逛逛',()=>closeDialog()]]){
+for (const [label,fn] of [['重试',()=>askAI(id,playerText)],
+['打开 AI 设置',()=>openSettings(false)],
+['先离开',()=>closeDialog()]]){
 const b=document.createElement('button'); b.className='optBtn'; b.textContent=label;
 b.onclick=()=>{optsBox.style.display='none'; fn();};
 optsBox.appendChild(b);
 }
-};
-const wait=setInterval(()=>{ if(!lineQueue.length &&!typing){ clearInterval(wait); retry();}},300);
 }
 }finally{ busy=false;}
 }
 
-/* ---- 演示台词（无 Key） ---- */
-const DEMO = {
-znyx:[
-{lines:[{who:'znyx',text:'嗯？你是新来的转校生吧。',expr:'nrm'},
-{who:'znyx',text:'我叫张宁远。电脑软件出问题可以找我，硬件别找，找我也没用。',expr:'nrm'}],
-options:[
-{text:'你耳机上是小兔子吗？好可爱',reply:{lines:[{who:'znyx',text:'……嗯，紫色小兔子。',expr:'shy'},{who:'znyx',text:'别盯着看，怪不好意思的。',expr:'shy'}],affection:{znyx:3},
-options:[{text:'你在听什么歌？',reply:{lines:[{who:'znyx',text:'没听歌，在脑子里跑代码。',expr:'nrm'},{who:'znyx',text:'刚写了个小程序，能自动把作业答案排版。……别告诉老师。',expr:'hap'}],affection:{znyx:2},options:demoLoop('znyx')}},
-{text:'哈哈，那我先不打扰你了',reply:{lines:[{who:'znyx',text:'嗯。……等下，加个好友吧，有 bug 喊我。',expr:'nrm'}],affection:{znyx:2},options:demoLoop('znyx')}}]}},
-{text:'编程高手！教我写代码吧',reply:{lines:[{who:'znyx',text:'哦？你对这个感兴趣？',expr:'sur'},{who:'znyx',text:'那先从「Hello World」开始。别小看它，多少人的第一行代码都是它。',expr:'hap'}],affection:{znyx:3},options:demoLoop('znyx')}},
-{text:'（默默走开）',reply:{lines:[{who:'narrate',text:'你转身走开了。她重新戴上耳机，半睁着眼望着夕阳。'}],options:demoLoop('znyx')}}]},
-],
-cyjg:[
-{lines:[{who:'cyjg',text:'……是你啊，同桌。',expr:'nrm'},
-{who:'cyjg',text:'放学不回家，在街上晃什么。别问，问就是祖传的散步。',expr:'dis'}],
-options:[
-{text:'去你家豆浆铺喝一杯？',reply:{lines:[{who:'cyjg',text:'……行吧。冰豆浆，我请。',expr:'shy'},{who:'cyjg',text:'先说好，只有一杯。……你要喝两杯也行，别告诉爷爷是我说的。',expr:'hap'}],affection:{cyjg:4},options:demoLoop('cyjg')}},
-{text:'你今天上课又睡着了',reply:{lines:[{who:'cyjg',text:'……无语。那叫闭目养神。',expr:'ann'},{who:'cyjg',text:'再说，年级睡神的称号不是白来的。',expr:'irr'}],affection:{cyjg:1},options:demoLoop('cyjg')}},
-{text:'你头发乱了，我帮你理理',reply:{lines:[{who:'cyjg',text:'！……别、别碰。',expr:'sur'},{who:'cyjg',text:'……耳、耳朵红是热的，黄昏太热了。',expr:'shy'}],affection:{cyjg:3},options:demoLoop('cyjg')}}]},
-],
-ljy:[
-{lines:[{who:'ljy',text:'哇——新同学！站住站住！',expr:'hap'},
-{who:'ljy',text:'我是班长李佳瑜，本班情报中心，有事问我，没事也问我！',expr:'hap'}],
-options:[
-{text:'班长，有什么八卦吗？',reply:{lines:[{who:'ljy',text:'问对人了！66！',expr:'hap'},{who:'ljy',text:'听说常一江今天抄校规抄到第三遍了，还有张宁远写了个自动排版作业的小程序……别这么说是我告诉你的啊！',expr:'sur'}],affection:{ljy:3},options:demoLoop('ljy')}},
-{text:'你今天真好看',reply:{lines:[{who:'ljy',text:'哎呀——真的吗？',expr:'shy'},{who:'ljy',text:'哼哼，本班长当然好看。不过你眼光不错，记你一功！',expr:'hap'}],affection:{ljy:4},options:demoLoop('ljy')}},
-{text:'我先走了，班长再见',reply:{lines:[{who:'ljy',text:'喂喂！跑什么！',expr:'ann'},{who:'ljy',text:'……算了，明天教室见。记得带作业！',expr:'nrm'}],affection:{ljy:1},options:demoLoop('ljy')}}]},
-],
-};
-function demoLoop(id){
-const lines={
-znyx:[{who:'znyx',text:'……嗯。还有事？没事我继续想代码了。',expr:'nrm'}],
-cyjg:[{who:'cyjg',text:'……还聊？行吧，反正回家也是睡觉。',expr:'nrm'}],
-ljy:[{who:'ljy',text:'还有还有！我跟你说——',expr:'hap'}],
-}[id];
-return [{text:'接着聊聊',replyFn:()=>({lines,affection:{[id]:1},options:demoLoop(id)})},
-{text:'我先逛逛，改天聊',replyFn:()=>({lines:[{who:'narrate',text:'你挥挥手走开了。她还在街边，夕阳把影子拉得很长。'}],options:demoLoop(id)})}];
-}
-
 /* ================= 设置与开始 ================= */
 const settingsMask=document.getElementById('settingsMask');
-function openSettings(){
+let settingsRequired=false; // true=没填 Key 不许关、保存后直接进游戏
+function openSettings(required){
+settingsRequired=!!required;
 document.getElementById('cfgBase').value=cfg.base;
 document.getElementById('cfgKey').value=cfg.key;
 document.getElementById('cfgModel').value=cfg.model;
+document.getElementById('settingsTitle').textContent=required?'🔑 先填 API 才能开始':'⚙ AI 设置';
+document.getElementById('btnCloseCfg').style.display=required?'none':'';
+document.getElementById('settingsHint').textContent=required
+?'每一句话都由 AI 生成，所以进游戏前必须先填好 API。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
+:'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。';
 settingsMask.style.display='flex';
+syncFullscreenBtn();
 }
-document.getElementById('btnSettings').onclick=openSettings;
-document.getElementById('btnCloseCfg').onclick=()=>settingsMask.style.display='none';
+document.getElementById('btnSettings').onclick=()=>openSettings(false);
+document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired) settingsMask.style.display='none'; };
 document.getElementById('btnSaveCfg').onclick=()=>{
 cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-ai.cn/v1',
 key:document.getElementById('cfgKey').value.trim(),
 model:document.getElementById('cfgModel').value.trim()||'agnes-3.0-flash'};
+if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElementById('cfgKey').focus(); return; }
 localStorage.setItem('xyl3d_ai_cfg',JSON.stringify(cfg));
 settingsMask.style.display='none';
-toast(cfg.key?'AI 已接入，走近她们聊聊吧':'已保存，未填 Key 时用演示台词');
+if (settingsRequired &&!started) startGame();
+else toast('AI 已接入，走近她们聊聊吧');
+settingsRequired=false;
 };
-document.getElementById('btnStart').onclick=()=>{
+function startGame(){
 started=true;
 document.getElementById('startMask').style.display='none';
-  document.getElementById('joy').style.display='';
+document.getElementById('joy').style.display='';
 toast('走近人物，按 E 或点她对话');
+}
+document.getElementById('btnStart').onclick=()=>{
+if (!cfg.key){ openSettings(true); return; }
+startGame();
 };
+
+/* ---- 全屏与强制横屏 ---- */
+const fsBtn=document.getElementById('btnFullscreen');
+const FS_OK=!!(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen);
+function isFullscreen(){ return !!(document.fullscreenElement||document.webkitFullscreenElement); }
+function syncFullscreenBtn(){
+if (!FS_OK){ fsBtn.textContent='全屏（此浏览器不支持）'; fsBtn.disabled=true; fsBtn.style.opacity=.45; return; }
+fsBtn.textContent=isFullscreen()?'退出全屏':'进入全屏';
+const sm=document.getElementById('btnStartFullscreen');
+if (sm) sm.textContent=isFullscreen()?'退出全屏':'⛶ 全屏游玩';
+}
+async function toggleFullscreen(){
+try{
+if (isFullscreen()) await (document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen());
+else {
+const el=document.documentElement;
+await (el.requestFullscreen?el.requestFullscreen():el.webkitRequestFullscreen());
+try{ await screen.orientation.lock('landscape'); }catch(e){/* 锁方向失败静默 */}
+}
+}catch(e){ toast('全屏失败，请用浏览器菜单或手动旋转设备'); }
+syncFullscreenBtn();
+}
+fsBtn.onclick=toggleFullscreen;
+document.getElementById('btnStartFullscreen').onclick=toggleFullscreen;
+document.addEventListener('fullscreenchange',()=>{ syncFullscreenBtn(); checkOrientation(); });
+document.addEventListener('webkitfullscreenchange',()=>{ syncFullscreenBtn(); checkOrientation(); });
+async function forceLandscape(){
+try{
+if (!isFullscreen()){
+const el=document.documentElement;
+if (el.requestFullscreen) await el.requestFullscreen();
+else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+else throw new Error('no fullscreen');
+}
+await screen.orientation.lock('landscape');
+}catch(e){
+toast('此浏览器不支持锁方向，请手动把设备旋转成横屏');
+}
+checkOrientation();
+}
+document.getElementById('btnLandscape').onclick=forceLandscape;
+document.getElementById('btnRotateLandscape').onclick=forceLandscape;
+function checkOrientation(){
+const portrait=innerHeight>innerWidth;
+document.getElementById('rotateMask').style.display=portrait?'flex':'none';
+}
+addEventListener('resize',checkOrientation);
+addEventListener('orientationchange',()=>setTimeout(checkOrientation,60));
+checkOrientation(); syncFullscreenBtn();
 
 /* ================= 主循环 ================= */
 const clock=new THREE.Clock();
@@ -692,4 +715,5 @@ renderer.setSize(innerWidth,innerHeight);
 // 调试/测试钩子
 window.__game={player, aff, openDialog, closeDialog, setExpr,
 start:()=>document.getElementById('btnStart').click(),
+get started(){return started;}, get cfg(){return cfg;},
 get talkingTo(){return talkingTo;}};
