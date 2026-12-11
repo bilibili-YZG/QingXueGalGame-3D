@@ -392,7 +392,7 @@ if (dragging) return; // 已有手指在拖视角，其他手指（摇杆等）�
 dragging=true; dragId=e.pointerId; dragMoved=0; lastX=e.clientX; lastY=e.clientY; downAt=performance.now();
 });
 addEventListener('pointermove',e=>{
-if(!dragging || e.pointerId!==dragId ||!started) return;
+if(!dragging || e.pointerId!==dragId ||!started || pointerLocked()) return;
 const dx=e.clientX-lastX, dy=e.clientY-lastY;
 dragMoved+=Math.abs(dx)+Math.abs(dy);
 player.yaw -= dx*0.0042*prefs.sens;
@@ -408,6 +408,46 @@ dragging=false; dragId=null;
 addEventListener('pointerup',endDrag);
 addEventListener('pointercancel',endDrag);
 addEventListener('blur',()=>{ dragging=false; dragId=null; for(const k in keys) keys[k]=false; });
+/* 指针锁定（桌面端）：点击画面锁定鼠标隐藏光标，移动转视角，Esc 释放 */
+const isCoarsePointer=matchMedia('(pointer:coarse)').matches;
+const crosshair=document.createElement('div');
+crosshair.textContent='＋';
+crosshair.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:rgba(255,255,255,.75);font-size:18px;pointer-events:none;display:none;z-index:5;text-shadow:0 0 4px #000';
+document.body.appendChild(crosshair);
+const pointerLocked=()=>document.pointerLockElement===renderer.domElement;
+document.addEventListener('pointerlockchange',()=>{
+crosshair.style.display=pointerLocked()?'block':'none';});
+function lockPointer(){
+if (isCoarsePointer || !started || talkingTo) return;
+if (document.getElementById('settingsMask').style.display==='flex') return;
+try{ const r=renderer.domElement.requestPointerLock({unadjustedMovement:true});
+if (r && r.catch) r.catch(()=>{ try{renderer.domElement.requestPointerLock();}catch(e){} });
+}catch(e){ try{renderer.domElement.requestPointerLock();}catch(e2){} }
+}
+function unlockPointer(){ if (pointerLocked()) document.exitPointerLock(); }
+addEventListener('mousemove',e=>{
+if (!pointerLocked() || !started || talkingTo) return;
+player.yaw -= e.movementX*0.0021*prefs.sens;
+player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY*0.0018*prefs.sens, -0.9, 0.9);
+});
+let altHeld=false;
+addEventListener('keydown',e=>{
+if (e.code==='AltLeft' || e.code==='AltRight'){
+if (started){ e.preventDefault(); } // 防浏览器菜单焦点/组合键干扰
+if (started && pointerLocked() && !altHeld){ altHeld=true; unlockPointer(); }
+}});
+addEventListener('keyup',e=>{
+if (e.code==='AltLeft' || e.code==='AltRight'){
+if (started) e.preventDefault();
+if (altHeld){ altHeld=false; lockPointer(); } // 松开 Alt 重新锁定（失败则点击画面锁定）
+}});
+addEventListener('blur',()=>{ altHeld=false; });
+renderer.domElement.addEventListener('click',e=>{
+if (!started || talkingTo) return;
+if (pointerLocked()){ clickChar(innerWidth/2, innerHeight/2); return; } // 锁定中点击=准星点人
+lockPointer();
+});
+
 // 虚拟摇杆
 const joyVec={x:0,y:0};
 {
@@ -574,20 +614,18 @@ function voiceFail(kind,msg){
 console.warn('[voice]',kind,msg);
 if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
 }
-async function speakLine(line){
+async function fetchTtsUrl(line){
 reloadPrefs();
-stopVoice();
-if (!prefs.voiceOn || !line || line.who==='narrate') return;
+if (!prefs.voiceOn || !line || line.who==='narrate') return null;
 const ch=CHARACTERS.find(c=>c.id===line.who);
-if (!ch) return;
+if (!ch) return null;
 const style=VOICE_STYLE[ch.id]||{rate:1,pitch:1,openai:'nova',instruction:''};
 // 语音语言选日语时读 AI 附带的日语版台词（ja 字段），没有就回退中文
 const useJa=prefs.voiceLang==='ja' && line.ja;
 if (prefs.voiceLang==='ja' && !line.ja && !voiceWarned.noja){ voiceWarned.noja=true;
 toast('AI 这句没给日语版，先读中文；下一句会自动要求它补日语'); }
 const text=String((useJa?line.ja:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
-if (!text) return;
-const token=voiceToken;
+if (!text) return null;
 const key=cleanApiKey(prefs.ttsKey)||cfg.key;
 try{
 let audioUrl=null;
@@ -605,12 +643,18 @@ audioUrl=URL.createObjectURL(await resp.blob());
 } else {
 const ttsModel=prefs.ttsModel||'cosyvoice-v3.5-flash';
 const isMiniMax=/^MiniMax\//i.test(ttsModel);
+const isQwen=/^qwen-audio/i.test(ttsModel);
 let voice=prefs.voices[ch.id];
 if (!voice && isMiniMax) voice='female-shaonv'; // MiniMax 系统音色兜底
-if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return; }
-if (!key){ voiceFail('nokey','语音 Key 没填'); return; }
+if (!voice && isQwen) voice='longanhuan_v3.1'; // Qwen-Audio 系统预置音色兜底
+if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return null; }
+if (!key){ voiceFail('nokey','语音 Key 没填'); return null; }
 if (isMiniMax && /^cosyvoice-/i.test(voice)){
-voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 音色 ID，和 MiniMax 模型不通用，换 MiniMax 音色（如 female-shaonv）或把模型改回 CosyVoice'); return; }
+voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 音色 ID，和 MiniMax 模型不通用，换 MiniMax 音色（如 female-shaonv）或把模型改回 CosyVoice'); return null; }
+if (isQwen && /^cosyvoice-/i.test(voice)){
+voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 复刻音色 ID，和 Qwen-Audio 模型不通用，换系统预置音色（如 longanhuan_v3.1）或把模型改回 CosyVoice'); return null; }
+if (!isQwen && !isMiniMax && /_v3\.1$/i.test(voice)){
+voiceFail('voicemismatch',ch.name+'填的是 Qwen-Audio 预置音色（如 longanhuan_v3.1），和当前模型不通用，把语音模型改成 qwen-audio-3.1-tts-flash 或换回对应音色'); return null; }
 const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
 .replace(/\/(compatible-mode\/v1|api\/v1)$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
 if (isMiniMax){
@@ -654,14 +698,29 @@ throw new Error('百炼返回 '+code+(msg?'：'+String(msg).slice(0,140):'')
 audioUrl=j.output.audio.url;
 }
 }
-if (token!==voiceToken) return; // 已推进/离开，丢弃
-voiceAudio=new Audio(audioUrl);
-voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试'));
+return audioUrl;
 }catch(e){
-if (token!==voiceToken) return;
 if (e instanceof TypeError) voiceFail('cors','连不上语音接口（网络不通或跨域被拦），检查语音 Base');
 else voiceFail('api',String(e&&e.message||e));
+return null;
 }
+}
+/* 语音缓存+预生成：台词对象 -> Promise<audioUrl|null>，推进时无缝播放 */
+const ttsCache=new WeakMap();
+function ttsPromise(line){
+if (!line || line.who==='narrate') return Promise.resolve(null);
+let p=ttsCache.get(line);
+if (!p){ p=fetchTtsUrl(line).catch(()=>null); ttsCache.set(line,p); }
+return p;
+}
+function prefetchVoice(lines){ (lines||[]).slice(0,2).forEach(l=>{ reloadPrefs(); if (prefs.voiceOn) ttsPromise(l); }); }
+async function speakLine(line){
+stopVoice();
+const token=voiceToken;
+const url=await ttsPromise(line);
+if (!url || token!==voiceToken) return;
+voiceAudio=new Audio(url);
+voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试'));
 }
 
 /* ================= 对话系统 ================= */
@@ -671,6 +730,7 @@ optsBox=document.getElementById('options'), dlgInput=document.getElementById('dl
 let lineQueue=[], currentOptions=null, typing=false, typeTimer=null, fullLine='';
 
 function openDialog(id){
+unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
 talkingTo=id;
 dlg.style.display='block';
@@ -684,6 +744,7 @@ askAI(id, first
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
+lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 talkingTo=null; lineQueue=[]; currentOptions=null;
 dlg.style.display='none'; optsBox.style.display='none';
@@ -691,23 +752,45 @@ saveState();
 }
 document.getElementById('btnLeave').onclick=closeDialog;
 
+let lineSeq=0, waitingVoice=false, currentPresent=null;
 function showLine(line){
+const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
 if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';}
 else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
 if (line.expr) setExpr(ch.id,line.expr);}
-fullLine=line.text; typing=true; dlgNext.className='';
+fullLine=line.text;
 pushLog(line.who==='narrate'?'旁白':(ch?ch.name:line.who), line.text);
-speakLine(line);
+prefetchVoice(lineQueue); // 预生成后面两句，推进即播
+const startType=()=>{ typing=true; dlgNext.className='';
 let i=0; dlgText.textContent='';
 clearInterval(typeTimer);
 typeTimer=setInterval(()=>{
 i++; dlgText.textContent=fullLine.slice(0,i);
 if (i>=fullLine.length){ clearInterval(typeTimer); typing=false; dlgNext.className='on';}
-},26);
+},26); };
+reloadPrefs();
+if (!prefs.voiceOn || line.who==='narrate'){ waitingVoice=false; currentPresent=null;
+dlgNext.textContent='▼ 点击继续'; startType(); return; }
+// 语音开启：等音频生成好再声画同步呈现，最多等约3秒，超时先出字、声音好了再播
+stopVoice(); const token=voiceToken;
+waitingVoice=true; typing=false; dlgText.textContent='';
+dlgNext.className=''; dlgNext.textContent='🎙 语音生成中…';
+let presented=false;
+const playUrl=url=>{ if (url && seq===lineSeq && token===voiceToken && !voiceAudio){
+voiceAudio=new Audio(url);
+voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试')); } };
+const present=url=>{ if (presented || seq!==lineSeq) return; presented=true;
+waitingVoice=false; currentPresent=null;
+dlgNext.textContent='▼ 点击继续'; startType(); playUrl(url); };
+currentPresent=()=>present(null); // 点击可跳过等待，声音好了照样播
+const p=ttsPromise(line);
+p.then(url=>{ if (!presented) present(url); else playUrl(url); });
+setTimeout(()=>present(null),3000); // 封顶3秒不干等
 }
 function advance(){
+if (waitingVoice && currentPresent){ currentPresent(); return; } // 等语音时点击=先看字
 stopVoice();
 if (typing){ clearInterval(typeTimer); typing=false;
 dlgText.textContent=fullLine; dlgNext.className='on'; return;}
@@ -723,6 +806,7 @@ currentOptions = turn.options && turn.options.length? turn.options: null;
 if (turn.affection) for (const k in turn.affection) addAff(k, turn.affection[k]);
 optsBox.style.display='none';
 dlgNext.textContent='▼ 点击继续';
+prefetchVoice(lineQueue); // 台词一到就并行生成第一句语音
 if (lineQueue.length) showLine(lineQueue.shift());
 else if (currentOptions){ showOptions(currentOptions); currentOptions=null;}
 }
@@ -850,6 +934,7 @@ document.getElementById('genderF').classList.toggle('on',genderSel==='f');
 document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns(); };
 document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); };
 function openSettings(required){
+unlockPointer();
 settingsRequired=!!required;
 document.getElementById('cfgPlayerName').value=profileSet?profile.name:'';
 genderSel=profile.gender; syncGenderBtns();

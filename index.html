@@ -204,7 +204,7 @@
   <div class="how">
     放学后的学院路口，张宁远、常一江、李佳瑜都在街边。<br>
     <b>WASD / 方向键</b> 移动 · <b>Shift</b> 奔跑（耗体力） · <b>空格</b> 跳 · <b>C / Ctrl</b> 蹲下<br>
-    <b>拖动鼠标</b> 转视角 · <b>V</b> 第一/第三人称切换<br>
+    <b>点击画面锁定鼠标</b> 移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· <b>V</b> 第一/第三人称切换<br>
     走近人物按 <b>E</b> 对话（也可以直接点她）· 聊着聊着走开也行<br>
     移动端：左下摇杆移动，拖动屏幕转视角，右下按钮跳/跑/蹲，点人物对话
   </div>
@@ -293,6 +293,7 @@
     <datalist id="cfgTtsModelList">
       <option value="cosyvoice-v3.5-flash">CosyVoice v3.5 Flash（便宜，自定义音色）</option>
       <option value="cosyvoice-v3.5-plus">CosyVoice v3.5 Plus（更好，自定义音色）</option>
+      <option value="qwen-audio-3.1-tts-flash">Qwen-Audio 3.1 TTS Flash（百炼推荐，系统预置音色）</option>
       <option value="MiniMax/speech-2.8-hd">MiniMax speech-2.8-hd（百炼第三方，音质好）</option>
       <option value="MiniMax/speech-2.8-turbo">MiniMax speech-2.8-turbo（百炼第三方，快）</option>
     </datalist>
@@ -310,7 +311,7 @@
       <button id="btnVoiceTest">🔊 试听一句</button>
     </div>
     <div id="voiceFetchStat"></div>
-    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，再点「获取我的音色列表」，你在百炼复刻/设计的音色会自动列出来，选中就填好完整 ID（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。</div>
+    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，再点「获取我的音色列表」，你在百炼复刻/设计的音色会自动列出来，选中就填好完整 ID（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。Qwen-Audio 模型（qwen-audio-3.1-tts-flash，百炼推荐）用系统预置音色如 longanhuan_v3.1，不填音色会自动用它；和 CosyVoice 复刻 ID 不通用，填错会提示。</div>
     <button id="btnResetSave">🗑 重置存档（清进度/档案/记录，保留 API 配置）</button>
     <div class="hint" id="settingsHint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。</div>
   </div>
