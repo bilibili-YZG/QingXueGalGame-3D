@@ -588,7 +588,7 @@ const voice=prefs.voices[ch.id];
 if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return; }
 if (!key){ voiceFail('nokey','语音 Key 没填'); return; }
 const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
-.replace(/\/compatible-mode\/v1$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
+.replace(/\/(compatible-mode\/v1|api\/v1)$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
 input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
@@ -952,7 +952,7 @@ if (document.getElementById('cfgTtsProvider').value!=='bailian'){
 voiceStat('音色列表只支持阿里云百炼 CosyVoice，先把语音服务商切过去'); return;
 }
 const base=(document.getElementById('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com')
-.replace(/\/+$/,'').replace(/\/compatible-mode\/v1$/,'');
+.replace(/\/+$/,'').replace(/\/(compatible-mode\/v1|api\/v1)$/,'');
 const key=cleanApiKey(document.getElementById('cfgTtsKey').value)
 ||cleanApiKey(document.getElementById('cfgKey').value);
 if (!key){ voiceStat('先填语音 API Key（或上面的 API Key），再获取音色列表'); document.getElementById('cfgTtsKey').focus(); return; }
