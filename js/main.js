@@ -265,7 +265,7 @@ const plate = document.createElement('div');
 plate.className='nameplate';
 plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">按 E 对话</span>`;
 document.body.appendChild(plate);
-charObjs[ch.id] = { ch, group, plane, mat, plate, expr:'nrm', texCache:{}, bobPhase:Math.random()*6};
+charObjs[ch.id] = { ch, group, plane, mat, plate, expr:'nrm', texCache:{}, baseY:plane.position.y};
 setExpr(ch.id,'nrm');
 }
 function setExpr(id, expr){
@@ -605,12 +605,14 @@ document.getElementById('settingsHint').textContent=required
 :'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。';
 settingsMask.style.display='flex';
 syncFullscreenBtn();
+const mStat=document.getElementById('modelFetchStat');
+if (mStat){ mStat.style.display='none'; mStat.textContent=''; }
 }
 document.getElementById('btnSettings').onclick=()=>openSettings(false);
 document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired) settingsMask.style.display='none'; };
 document.getElementById('btnSaveCfg').onclick=()=>{
 cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-ai.cn/v1',
-key:document.getElementById('cfgKey').value.trim(),
+key:cleanApiKey(document.getElementById('cfgKey').value),
 model:document.getElementById('cfgModel').value.trim()||'agnes-3.0-flash'};
 if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElementById('cfgKey').focus(); return; }
 localStorage.setItem('xyl3d_ai_cfg',JSON.stringify(cfg));
@@ -618,6 +620,75 @@ settingsMask.style.display='none';
 if (settingsRequired &&!started) startGame();
 else toast('AI 已接入，走近她们聊聊吧');
 settingsRequired=false;
+};
+/* ---- 获取模型列表：GET {Base}/models（口径同原版 ai-engine fetchModels）---- */
+/* Key 清洗同原版：手机粘贴带进的全角/中文/零宽字符会让 fetch 直接抛
+   ISO-8859-1 错误，只留可打印 ASCII，合法 Key 原样不动 */
+function cleanApiKey(k){
+const s=String(k||''); let out='';
+for (let i=0;i<s.length;i++){
+let c=s.charCodeAt(i);
+if (c>=0xFF01&&c<=0xFF5E) c-=0xFEE0;
+else if (c===0x3000) c=0x20;
+if (c<0x21||c>0x7E) continue;
+out+=String.fromCharCode(c);
+}
+return out;
+}
+const btnFetchModels=document.getElementById('btnFetchModels');
+const modelPick=document.getElementById('cfgModelPick');
+function modelStat(msg){
+const el=document.getElementById('modelFetchStat');
+el.textContent=msg; el.style.display=msg?'block':'none';
+}
+modelPick.onchange=()=>{
+if (modelPick.value) document.getElementById('cfgModel').value=modelPick.value;
+};
+btnFetchModels.onclick=async()=>{
+const base=document.getElementById('cfgBase').value.trim();
+const keyInput=document.getElementById('cfgKey');
+const rawKey=keyInput.value;
+const key=cleanApiKey(rawKey);
+if (!base){ modelStat('先填接口地址 Base，再获取模型列表'); document.getElementById('cfgBase').focus(); return; }
+if (!key){ modelStat('先填 API Key，再获取模型列表'); keyInput.focus(); return; }
+let cleanedNote='';
+if (key!==rawKey.trim()){ keyInput.value=key; cleanedNote='Key 里有多余字符，已自动清理。'; }
+btnFetchModels.disabled=true;
+modelStat(cleanedNote+'拉取中…');
+try{
+const resp=await fetch(base.replace(/\/+$/,'')+'/models',{
+method:'GET',headers:{'Authorization':'Bearer '+key}});
+if (!resp.ok){
+const t=await resp.text().catch(()=>'');
+throw new Error('返回 '+resp.status+(resp.status===401?'（Key 不对或没有权限）':'')+(t?'：'+String(t).slice(0,160):''));
+}
+const j=await resp.json();
+const ids=[];
+((j&&j.data)||[]).forEach(d=>{ const id=d&&d.id?String(d.id):''; if (id&&ids.indexOf(id)<0) ids.push(id); });
+ids.sort();
+if (!ids.length){ modelStat(cleanedNote+'接口有响应，但没返回模型列表，可继续手动填写模型名'); return; }
+const dl=document.getElementById('cfgModelList');
+dl.innerHTML='';
+modelPick.innerHTML='';
+const ph=document.createElement('option');
+ph.value=''; ph.textContent='— 从 '+ids.length+' 个模型里选一个 —';
+modelPick.appendChild(ph);
+ids.forEach(id=>{
+const o1=document.createElement('option'); o1.value=id; dl.appendChild(o1);
+const o2=document.createElement('option'); o2.value=id; o2.textContent=id; modelPick.appendChild(o2);
+});
+const cur=document.getElementById('cfgModel').value.trim();
+if (ids.indexOf(cur)>=0) modelPick.value=cur;
+modelPick.style.display='block';
+modelStat(cleanedNote+'已获取 '+ids.length+' 个模型，点下面选一个，或继续手动输入');
+}catch(e){
+const msg=(e instanceof TypeError)
+?'连不上接口（网络不通，或接口不允许浏览器跨域 CORS）'
+:String(e&&e.message||e);
+modelStat('拉取失败：'+msg+'，可继续手动填写模型名');
+}finally{
+btnFetchModels.disabled=false;
+}
 };
 function startGame(){
 started=true;
@@ -692,9 +763,9 @@ camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
-// Y 轴 billboard + 呼吸浮动
+// Y 轴 billboard（脚底贴地固定，不做上下浮动）
 o.plane.rotation.y=Math.atan2(camera.position.x-ch.pos[0], camera.position.z-ch.pos[1]);
-o.plane.position.y=(SPRITE_MODE==='local'?1.68:1.35)/2 + Math.sin(t*1.6+o.bobPhase)*0.012;
+o.plane.position.y=o.baseY;
 // 名字牌投影
 projV.set(ch.pos[0], (SPRITE_MODE==='local'?1.86:1.52), ch.pos[1]).project(camera);
 const behind=projV.z>1;
@@ -713,7 +784,7 @@ renderer.setSize(innerWidth,innerHeight);
 });
 
 // 调试/测试钩子
-window.__game={player, aff, openDialog, closeDialog, setExpr,
+window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get talkingTo(){return talkingTo;}};
