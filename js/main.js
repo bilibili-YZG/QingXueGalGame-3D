@@ -1,0 +1,693 @@
+import * as THREE from 'three';
+
+/* ================= 配置 ================= */
+// 贴图来源：默认线上热链原站半身立绘；?sprites=local 时用本地全身图 assets/
+const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'local'? 'local': 'remote';
+const REMOTE_BASE = 'https://aigal.slpd.club/assets/sprites/';
+const CHARACTERS = [
+{ id:'znyx', name:'张宁远', color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_',
+persona:'张宁远（性转女版），高二(4)班，编程高手，懂 AI，会调模型写提示词。话不多，冷静直接，爱用技术梗；聊代码和 AI 滔滔不绝，别的就「嗯」「哦」。灰紫双马尾、黑紫耳机挂脖、紫水晶吊坠，清冷慵懒，半睁着眼像没睡醒。硬件一窍不通。'},
+{ id:'cyjg', name:'常一江', color:'#ffb35c', pos:[5.3,1.5], remotePrefix:'spr_cyjg_cas_',
+persona:'常一江（性转女版），高二(4)班体委，玩家（转校生）的同桌，年级睡神。傲娇嘴硬爱呛人但仗义，谁有难处她第一个到；怕苦爱吃甜，被夸耳尖发红；口癖「……无语」「别问，问就是祖传」。家里开豆浆铺，凌晨四点帮爷爷磨豆浆，每天只喝一杯冰豆浆。紫发长发、淡紫卫衣。'},
+{ id:'ljy', name:'李佳瑜', color:'#ff8fb5', pos:[-5.3,9.5], remotePrefix:'spr_ljy_sch_',
+persona:'李佳瑜，高二(4)班班长，自称「本班情报中心，有事问我，没事也问我」。活泼八卦嗓门大，消息灵通，热心肠爱撮合别人；有点水仙又有点容貌焦虑；语速快感叹号多，口癖「66」「别这么说」。栗色长发、紫色蝴蝶结发带、细框眼镜。'},
+];
+const EXPRS = ['nrm','hap','shy','sur','ann','irr','dis','cry'];
+function spriteUrl(ch, expr){
+if (SPRITE_MODE === 'local') return `assets/spr_${ch.id}_cas_${expr}.webp`;
+return REMOTE_BASE + ch.remotePrefix + expr + '.webp';
+}
+
+/* ================= 状态 ================= */
+const aff = Object.assign({znyx:10, cyjg:15, ljy:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
+const histories = { znyx:[], cyjg:[], ljy:[]}; // 每人对话上下文（AI 模式）
+const demoStep = { znyx:0, cyjg:0, ljy:0};
+let cfg = Object.assign({base:'https://api.agnes-ai.cn/v1', key:'', model:'agnes-3.0-flash'},
+JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
+let started = false, talkingTo = null, busy = false;
+
+/* ================= 场景 ================= */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xa8749c, 50, 140);
+const camera = new THREE.PerspectiveCamera(66, innerWidth/innerHeight, 0.1, 300);
+
+// 黄昏天空（渐变穹顶）
+{
+const skyMat = new THREE.ShaderMaterial({
+side: THREE.BackSide, depthWrite:false, fog:false,
+uniforms:{},
+vertexShader:'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+fragmentShader:`varying vec3 vP;
+void main(){
+float h = normalize(vP).y;
+vec3 top=vec3(0.16,0.14,0.38), mid=vec3(0.55,0.32,0.55), low=vec3(1.0,0.55,0.35);
+vec3 c = h>0.25? mix(mid,top,smoothstep(0.25,0.75,h)): mix(low,mid,smoothstep(-0.05,0.25,h));
+gl_FragColor=vec4(c,1.0);
+}`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(220,24,16), skyMat));
+// 落日
+const sun = new THREE.Mesh(new THREE.CircleGeometry(9,32),
+new THREE.MeshBasicMaterial({color:0xffc98a, fog:false, transparent:true, opacity:.95}));
+sun.position.set(-38,13,-150); sun.lookAt(0,2,0); scene.add(sun);
+const glow = new THREE.Mesh(new THREE.CircleGeometry(20,32),
+new THREE.MeshBasicMaterial({color:0xff9a5c, fog:false, transparent:true, opacity:.28}));
+glow.position.set(-38,13,-152); glow.lookAt(0,2,0); scene.add(glow);
+}
+scene.add(new THREE.HemisphereLight(0xdcc2ff, 0x6a4a5e, 1.45));
+const sunLight = new THREE.DirectionalLight(0xffc08a, 2.1);
+sunLight.position.set(-25,26,-40); sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024,1024);
+sunLight.shadow.camera.left=-30; sunLight.shadow.camera.right=30;
+sunLight.shadow.camera.top=40; sunLight.shadow.camera.bottom=-40;
+scene.add(sunLight);
+
+/* ---- 地面：马路 / 人行道 / 斑马线 ---- */
+function canvasTex(w,h,draw,rx=1,ry=1){
+const c=document.createElement('canvas'); c.width=w; c.height=h;
+draw(c.getContext('2d'),w,h);
+const t=new THREE.CanvasTexture(c);
+t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(rx,ry);
+t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
+return t;
+}
+{
+const roadTex = canvasTex(256,256,(g,w,h)=>{
+g.fillStyle='#575263'; g.fillRect(0,0,w,h);
+for(let i=0;i<2600;i++){ g.fillStyle=`rgba(${140+Math.random()*60},${135+Math.random()*50},${160+Math.random()*50},${Math.random()*.14})`;
+g.fillRect(Math.random()*w,Math.random()*h,2,2);}
+g.fillStyle='rgba(255,220,130,.85)'; g.fillRect(w/2-3,18,6,96); // 中央虚线
+},1,26);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(8,90),
+new THREE.MeshStandardMaterial({map:roadTex, roughness:.95}));
+road.rotation.x=-Math.PI/2; road.receiveShadow=true; scene.add(road);
+
+const walkTex = canvasTex(256,256,(g,w,h)=>{
+g.fillStyle='#ab9fb4'; g.fillRect(0,0,w,h);
+g.strokeStyle='rgba(60,50,75,.55)'; g.lineWidth=3;
+for(let i=0;i<=4;i++){ g.beginPath();g.moveTo(i*64,0);g.lineTo(i*64,h);g.stroke();
+g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke();}
+for(let i=0;i<1500;i++){ g.fillStyle=`rgba(50,42,66,${Math.random()*.16})`;
+g.fillRect(Math.random()*w,Math.random()*h,2,2);}
+},1.6,44);
+for (const s of [-1,1]){
+const walk = new THREE.Mesh(new THREE.BoxGeometry(3.4,0.14,90),
+new THREE.MeshStandardMaterial({map:walkTex, roughness:.95}));
+walk.position.set(s*5.7,0.07,0); walk.receiveShadow=true; scene.add(walk);
+// 路缘石黄黑条
+const curbTex = canvasTex(128,16,(g,w,h)=>{ for(let i=0;i<8;i++){ g.fillStyle=i%2?'#2c2c34':'#e8b93c'; g.fillRect(i*16,0,16,h);}},40,1);
+const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.15,90),
+new THREE.MeshStandardMaterial({map:curbTex}));
+curb.position.set(s*4.05,0.075,0); scene.add(curb);
+}
+// 斑马线
+const zebra = new THREE.Group();
+for(let i=0;i<7;i++){
+const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.72,3.1),
+new THREE.MeshStandardMaterial({color:0xf2ead8, roughness:.9}));
+stripe.rotation.x=-Math.PI/2; stripe.position.set(-3.3+i*1.1,0.012,5.2);
+stripe.receiveShadow=true; zebra.add(stripe);
+}
+scene.add(zebra);
+}
+
+/* ---- 建筑 ---- */
+const SHOPS = ['常家豆浆铺','学院路书店','便利店','面包房','文具店','奶茶店','眼镜店','花店','面馆','照相馆'];
+function buildingTexture(base, litRatio){
+return canvasTex(256,512,(g,w,h)=>{
+g.fillStyle=base; g.fillRect(0,0,w,h);
+for(let i=0;i<900;i++){ g.fillStyle=`rgba(0,0,0,${Math.random()*.08})`;
+g.fillRect(Math.random()*w,Math.random()*h,3,3);}
+const cols=5, rows=11;
+for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+const x=18+c*46, y=22+r*44;
+const lit = Math.random()<litRatio;
+g.fillStyle = lit? (Math.random()<.7?'#ffe3a3':'#d8ecff'): '#4c4468';
+g.fillRect(x,y,30,28);
+g.fillStyle='rgba(255,255,255,.14)'; g.fillRect(x,y,30,5);
+g.strokeStyle='rgba(0,0,0,.35)'; g.strokeRect(x,y,30,28);
+}
+});
+}
+{
+const palette = ['#8a6f8c','#96787a','#7c779c','#8f7686','#7f6c88','#8c7084','#767091','#9a7f78'];
+let shopIdx = 0;
+for (const side of [-1,1]){
+let z = -42;
+while (z < 42){
+const depth = 7+Math.random()*5, height = 9+Math.random()*13, width = 6;
+const tex = buildingTexture(palette[(Math.random()*palette.length)|0],.42);
+const sideMat = new THREE.MeshStandardMaterial({map:tex, roughness:.92});
+const roofMat = new THREE.MeshStandardMaterial({color:0x3a3049, roughness:1});
+const b = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),
+[sideMat,sideMat,roofMat,roofMat,sideMat,sideMat]);
+b.position.set(side*(7.4+width/2), height/2, z+depth/2);
+b.castShadow = true; b.receiveShadow = true; scene.add(b);
+// 一层店铺招牌
+if (Math.random()<.85){
+const name = SHOPS[shopIdx++ % SHOPS.length];
+const signTex = canvasTex(512,96,(g,w,h)=>{
+const hues=['#8a3b5e','#31556e','#6e4a2f','#3f6e4a','#5b3a7d','#7d3a3a'];
+g.fillStyle=hues[(Math.random()*hues.length)|0]; g.fillRect(0,0,w,h);
+g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
+g.fillStyle='#ffeec9'; g.font='bold 52px "PingFang SC","Microsoft YaHei",sans-serif';
+g.textAlign='center'; g.textBaseline='middle'; g.fillText(name,w/2,h/2+2);
+});
+const sign = new THREE.Mesh(new THREE.PlaneGeometry(depth*.86,1.05),
+new THREE.MeshBasicMaterial({map:signTex}));
+sign.position.set(side*7.36, 3.1, z+depth/2);
+sign.rotation.y = side<0? Math.PI/2: -Math.PI/2;
+scene.add(sign);
+// 店面玻璃（暖光）
+const glassTex = canvasTex(256,128,(g,w,h)=>{
+const gr=g.createLinearGradient(0,0,0,h);
+gr.addColorStop(0,'#e8a86b'); gr.addColorStop(1,'#9a5f46');
+g.fillStyle=gr; g.fillRect(0,0,w,h);
+g.fillStyle='rgba(70,40,50,.55)';
+for(let i=0;i<5;i++) g.fillRect(14+i*50,58+((i*37)%26),30,70);
+g.fillStyle='rgba(255,240,200,.5)'; g.fillRect(0,10,w,16);
+g.strokeStyle='rgba(40,26,40,.9)'; g.lineWidth=7;
+g.strokeRect(0,0,w,h);
+for(let i=1;i<4;i++){ g.beginPath(); g.moveTo(i*w/4,0); g.lineTo(i*w/4,h); g.stroke(); }
+});
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(depth*.8,2.3),
+new THREE.MeshBasicMaterial({map:glassTex}));
+glass.position.set(side*7.38, 1.3, z+depth/2);
+glass.rotation.y = side<0? Math.PI/2: -Math.PI/2;
+scene.add(glass);
+}
+z += depth + 0.4;
+}
+}
+// 远景楼群剪影
+for (let i=0;i<26;i++){
+const h = 14+Math.random()*26;
+const m = new THREE.Mesh(new THREE.BoxGeometry(8+Math.random()*8,h,8),
+new THREE.MeshBasicMaterial({map:buildingTexture('#5d4a78',.5)}));
+const ang = (i/26)*Math.PI*2;
+m.position.set(Math.sin(ang)*(78+Math.random()*25), h/2, Math.cos(ang)*(78+Math.random()*25));
+scene.add(m);
+}
+}
+
+/* ---- 路灯与行道树 ---- */
+const lampGlowTex = canvasTex(128,128,(g)=>{
+const gr=g.createRadialGradient(64,64,2,64,64,62);
+gr.addColorStop(0,'rgba(255,214,150,.95)'); gr.addColorStop(.35,'rgba(255,180,100,.4)');
+gr.addColorStop(1,'rgba(255,160,80,0)');
+g.fillStyle=gr; g.fillRect(0,0,128,128);
+});
+{
+const poleMat = new THREE.MeshStandardMaterial({color:0x2e2a3a, roughness:.6, metalness:.5});
+for (let z=-36; z<=36; z+=12) for (const s of [-1,1]){
+const g = new THREE.Group();
+const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.6,8), poleMat);
+pole.position.y=2.3; pole.castShadow=true; g.add(pole);
+const arm = new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,1.5,8), poleMat);
+arm.rotation.z = s*Math.PI/2.25; arm.position.set(-s*.62,4.62,0); g.add(arm);
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(.17,14,12),
+new THREE.MeshBasicMaterial({color:0xffe2ae}));
+bulb.position.set(-s*1.28,4.78,0); g.add(bulb);
+const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex, transparent:true, depthWrite:false}));
+glow.scale.set(1.9,1.9,1); glow.position.copy(bulb.position); g.add(glow);
+g.position.set(s*6.7,0.14,z + (s>0?6:0));
+scene.add(g);
+}
+const trunkMat = new THREE.MeshStandardMaterial({color:0x4a3828, roughness:1});
+const leafMats = [0x4e6e4a,0x5d7a4c,0x6e7a45,0x7a6a45].map(c=>
+new THREE.MeshStandardMaterial({color:c, roughness:1, flatShading:true}));
+for (let z=-33; z<=36; z+=9) for (const s of [-1,1]){
+if (Math.abs(z-5)<4) continue;
+const g=new THREE.Group();
+const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.1,7),trunkMat);
+trunk.position.y=1.05; trunk.castShadow=true; g.add(trunk);
+for(let i=0;i<4;i++){
+const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1.05-Math.random()*.35,1),
+leafMats[(Math.random()*leafMats.length)|0]);
+blob.position.set((Math.random()-.5)*1.1, 2.5+Math.random()*1.1, (Math.random()-.5)*1.1);
+blob.castShadow=true; g.add(blob);
+}
+g.position.set(s*6.55,0.14,z+(s>0?4.5:0));
+scene.add(g);
+}
+}
+
+/* ================= 人物 billboard ================= */
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+const charObjs = {};
+for (const ch of CHARACTERS){
+const group = new THREE.Group();
+group.position.set(ch.pos[0], 0.14, ch.pos[1]);
+// 脚下椭圆假阴影
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(.62,24),
+new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.34, depthWrite:false}));
+shadow.rotation.x=-Math.PI/2; shadow.position.y=0.015; shadow.scale.set(1,.55,1);
+group.add(shadow);
+// 立绘面片
+const full = SPRITE_MODE==='local';
+const H = full?1.68:1.35, W = full?H*768/1152:H*880/800;
+const mat = new THREE.MeshBasicMaterial({transparent:true, alphaTest:.08, side:THREE.DoubleSide});
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(W,H), mat);
+plane.position.y = H/2 + (full?0:0.02);
+plane.userData.charId = ch.id;
+group.add(plane);
+scene.add(group);
+// 名字牌
+const plate = document.createElement('div');
+plate.className='nameplate';
+plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">按 E 对话</span>`;
+document.body.appendChild(plate);
+charObjs[ch.id] = { ch, group, plane, mat, plate, expr:'nrm', texCache:{}, bobPhase:Math.random()*6};
+setExpr(ch.id,'nrm');
+}
+function setExpr(id, expr){
+const o = charObjs[id]; if(!o ||!EXPRS.includes(expr)) return;
+o.expr = expr;
+if (o.texCache[expr]){ o.mat.map=o.texCache[expr]; o.mat.needsUpdate=true; return;}
+texLoader.load(spriteUrl(o.ch,expr), t=>{
+t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
+o.texCache[expr]=t;
+if (o.expr===expr){ o.mat.map=t; o.mat.needsUpdate=true;}
+}, undefined, ()=>{ /* 加载失败保持旧图 */});
+// 预加载其余表情
+for (const e of EXPRS) if(!o.texCache[e])
+texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texCache[e]=t;});
+}
+
+/* ================= 玩家移动与视角 ================= */
+const player = { pos:new THREE.Vector3(0,1.62,16), yaw:0.12, pitch:-0.04, vel:new THREE.Vector3()};
+const keys = {};
+addEventListener('keydown',e=>{
+if (e.target.tagName==='INPUT') return;
+keys[e.code]=true;
+if (e.code==='KeyE' && started &&!talkingTo){
+const near = nearestChar(3.4);
+if (near) openDialog(near);
+}
+if (e.code==='Escape' && talkingTo) closeDialog();
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+let dragging=false, dragMoved=0, lastX=0, lastY=0, downAt=0;
+renderer.domElement.addEventListener('pointerdown',e=>{
+dragging=true; dragMoved=0; lastX=e.clientX; lastY=e.clientY; downAt=performance.now();
+});
+addEventListener('pointermove',e=>{
+if(!dragging ||!started) return;
+const dx=e.clientX-lastX, dy=e.clientY-lastY;
+dragMoved+=Math.abs(dx)+Math.abs(dy);
+player.yaw -= dx*0.0042;
+player.pitch = THREE.MathUtils.clamp(player.pitch - dy*0.0035, -0.9, 0.9);
+lastX=e.clientX; lastY=e.clientY;
+});
+addEventListener('pointerup',e=>{
+if (dragging && started && dragMoved<6 && performance.now()-downAt<400
+&& e.target===renderer.domElement) clickChar(e.clientX,e.clientY);
+dragging=false;
+});
+// 虚拟摇杆
+const joyVec={x:0,y:0};
+{
+const joy=document.getElementById('joy'), knob=document.getElementById('joyKnob');
+let jid=null;
+joy.addEventListener('pointerdown',e=>{ jid=e.pointerId; joy.setPointerCapture(jid); move(e);});
+joy.addEventListener('pointermove',e=>{ if(e.pointerId===jid) move(e);});
+const end=e=>{ if(e.pointerId===jid){ jid=null; joyVec.x=joyVec.y=0;
+knob.style.transform='translate(-50%,-50%)';}};
+joy.addEventListener('pointerup',end); joy.addEventListener('pointercancel',end);
+function move(e){
+const r=joy.getBoundingClientRect();
+let dx=(e.clientX-(r.left+r.width/2))/(r.width/2);
+let dy=(e.clientY-(r.top+r.height/2))/(r.height/2);
+const len=Math.hypot(dx,dy); if(len>1){dx/=len;dy/=len;}
+joyVec.x=dx; joyVec.y=dy;
+knob.style.transform=`translate(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px))`;
+}
+}
+function nearestChar(maxDist){
+let best=null, bd=maxDist;
+for (const ch of CHARACTERS){
+const d = Math.hypot(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]);
+if (d<bd){ bd=d; best=ch.id;}
+}
+return best;
+}
+const raycaster = new THREE.Raycaster();
+function clickChar(cx,cy){
+const ndc = new THREE.Vector2(cx/innerWidth*2-1, -(cy/innerHeight)*2+1);
+raycaster.setFromCamera(ndc, camera);
+const planes = CHARACTERS.map(c=>charObjs[c.id].plane);
+const hit = raycaster.intersectObjects(planes)[0];
+if (!hit) return;
+const id = hit.object.userData.charId;
+const ch = CHARACTERS.find(c=>c.id===id);
+const d = Math.hypot(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]);
+if (d<=4.6){ if(talkingTo!==id) openDialog(id);}
+else toast(`走近一点再和${ch.name}说话吧`);
+}
+let toastTimer=null;
+function toast(msg){
+const t=document.getElementById('toast');
+t.textContent=msg; t.style.display='block';
+clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2400);
+}
+
+let bobT=0;
+function updatePlayer(dt){
+if (!started) return;
+let f=0,s=0;
+if (keys.KeyW||keys.ArrowUp) f+=1;
+if (keys.KeyS||keys.ArrowDown) f-=1;
+if (keys.KeyA||keys.ArrowLeft) s-=1;
+if (keys.KeyD||keys.ArrowRight) s+=1;
+f += -joyVec.y; s += joyVec.x;
+const len=Math.hypot(f,s); if(len>1){f/=len;s/=len;}
+const speed=(keys.ShiftLeft||keys.ShiftRight)?7.2:3.6;
+const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
+const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
+player.pos.x += vx*dt; player.pos.z += vz*dt;
+// 边界与碰撞
+player.pos.x = THREE.MathUtils.clamp(player.pos.x,-6.6,6.6);
+player.pos.z = THREE.MathUtils.clamp(player.pos.z,-36,36);
+for (const ch of CHARACTERS){
+const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
+const d=Math.hypot(dx,dz);
+if (d<0.85 && d>0.001){ player.pos.x=ch.pos[0]+dx/d*0.85; player.pos.z=ch.pos[1]+dz/d*0.85;}
+}
+const moving = Math.abs(f)+Math.abs(s)>0.05;
+bobT += dt*(moving?speed*1.7:0);
+camera.position.set(player.pos.x, player.pos.y + (moving?Math.sin(bobT)*0.035:0), player.pos.z);
+camera.rotation.order='YXZ';
+camera.rotation.y=player.yaw; camera.rotation.x=player.pitch;
+// 聊着聊着走远了，自动结束对话
+if (talkingTo){
+const ch=CHARACTERS.find(c=>c.id===talkingTo);
+if (Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1])>5.2){
+closeDialog(); toast(`你走开了，${ch.name}目送你离开…`);
+}
+}
+}
+
+/* ================= 好感度面板 ================= */
+function renderAff(changedId, delta){
+const rows=document.getElementById('affRows');
+rows.innerHTML='';
+for (const ch of CHARACTERS){
+const row=document.createElement('div'); row.className='affRow';
+row.innerHTML=`<span class="dot" style="background:${ch.color}"></span>
+<span class="who">${ch.name}</span><span>💗</span>
+<span class="bar"><i style="width:${aff[ch.id]}%"></i></span>
+<span class="val">${aff[ch.id]}</span>`;
+if (changedId===ch.id && delta){
+const f=document.createElement('span'); f.className='affFloat';
+f.textContent=(delta>0?'+':'')+delta;
+if(delta<0) f.style.color='#9ec7ff';
+row.appendChild(f);
+}
+rows.appendChild(row);
+}
+}
+function addAff(id, delta){
+delta = Math.round(THREE.MathUtils.clamp(delta||0,-5,8));
+if (!delta) return;
+aff[id]=THREE.MathUtils.clamp(aff[id]+delta,0,100);
+localStorage.setItem('xyl3d_aff',JSON.stringify(aff));
+renderAff(id,delta);
+}
+renderAff();
+
+/* ================= 对话系统 ================= */
+const dlg=document.getElementById('dialog'), dlgName=document.getElementById('dlgName'),
+dlgText=document.getElementById('dlgText'), dlgNext=document.getElementById('dlgNext'),
+optsBox=document.getElementById('options'), dlgInput=document.getElementById('dlgInput');
+let lineQueue=[], currentOptions=null, typing=false, typeTimer=null, fullLine='';
+
+function openDialog(id){
+talkingTo=id;
+dlg.style.display='block';
+const ch=CHARACTERS.find(c=>c.id===id);
+// 面向她
+player.yaw = Math.atan2(-(ch.pos[0]-player.pos.x), -(ch.pos[1]-player.pos.z));
+player.pitch = -0.03;
+if (histories[id].length===0 && demoStep[id]===0 &&!cfg.key){
+playTurn(id, DEMO[id][0]);
+} else if (!cfg.key){
+playTurn(id, DEMO[id][Math.min(demoStep[id],DEMO[id].length-1)]);
+} else {
+askAI(id, histories[id].length? '（玩家又走回来找你了，接着刚才的话题自然地打个招呼）'
+: '（玩家刚走近你，主动打个招呼，开启话题）');
+}
+}
+function closeDialog(){
+talkingTo=null; lineQueue=[]; currentOptions=null;
+dlg.style.display='none'; optsBox.style.display='none';
+}
+document.getElementById('btnLeave').onclick=closeDialog;
+
+function showLine(line){
+const ch=CHARACTERS.find(c=>c.id===line.who);
+if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';}
+else if (ch){ dlgName.textContent=ch.name;
+dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
+if (line.expr) setExpr(ch.id,line.expr);}
+fullLine=line.text; typing=true; dlgNext.className='';
+let i=0; dlgText.textContent='';
+clearInterval(typeTimer);
+typeTimer=setInterval(()=>{
+i++; dlgText.textContent=fullLine.slice(0,i);
+if (i>=fullLine.length){ clearInterval(typeTimer); typing=false; dlgNext.className='on';}
+},26);
+}
+function advance(){
+if (typing){ clearInterval(typeTimer); typing=false;
+dlgText.textContent=fullLine; dlgNext.className='on'; return;}
+if (lineQueue.length){ showLine(lineQueue.shift()); return;}
+if (currentOptions){ showOptions(currentOptions); currentOptions=null; dlgNext.textContent='';}
+}
+document.getElementById('dlgBox').onclick=advance;
+
+function playTurn(id, turn){
+// turn: {lines:[{who,text,expr}], options:[str|{text,...}], affection:{id:delta}}
+lineQueue = (turn.lines||[]).slice();
+currentOptions = turn.options && turn.options.length? turn.options: null;
+if (turn.affection) for (const k in turn.affection) addAff(k, turn.affection[k]);
+optsBox.style.display='none';
+dlgNext.textContent='▼ 点击继续';
+if (lineQueue.length) showLine(lineQueue.shift());
+else if (currentOptions){ showOptions(currentOptions); currentOptions=null;}
+}
+function showOptions(options){
+optsBox.innerHTML=''; optsBox.style.display='flex';
+for (const opt of options){
+const b=document.createElement('button'); b.className='optBtn';
+b.textContent = typeof opt==='string'? opt: opt.text;
+b.onclick=()=>{
+optsBox.style.display='none';
+if (!talkingTo) return;
+if (typeof opt==='object' && opt.reply){ // 演示模式
+demoStep[talkingTo]=Math.min(demoStep[talkingTo]+1, DEMO[talkingTo].length-1);
+playTurn(talkingTo, opt.replyFn?opt.replyFn():opt.reply);
+} else askAI(talkingTo, b.textContent);
+};
+optsBox.appendChild(b);
+}
+}
+function sendFree(){
+const text=dlgInput.value.trim();
+if (!text ||!talkingTo || busy) return;
+dlgInput.value='';
+if (cfg.key) askAI(talkingTo, text);
+else {
+const id=talkingTo;
+demoStep[id]=Math.min(demoStep[id]+1, DEMO[id].length-1);
+playTurn(id, DEMO[id][demoStep[id]]);
+}
+}
+document.getElementById('btnSend').onclick=sendFree;
+dlgInput.addEventListener('keydown',e=>{ if(e.key==='Enter') sendFree(); e.stopPropagation();});
+
+/* ---- AI 接入 ---- */
+function systemPrompt(id){
+const ch=CHARACTERS.find(c=>c.id===id);
+const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
+return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
+
+放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家是刚转学来的转校生，站在你面前和你说话，也可能随时走开。
+
+${ch.persona}
+性格和说话方式严格按上面来，不要变成客服腔，不要提自己是 AI。
+
+
+{"lines":[{"who":"${id}","text":"台词","expr":"nrm"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
+- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的。
+- options 给玩家 2-4 个回应选项，短句，口语化，带一点 galgame 的心动/搞笑感，不要全是正经话。
+- affection 是本回合好感增量，整数 -3 到 +5：聊得投机、被夸、被关心就加；无聊、冒犯、踩雷就减；平常 0 或 +1。
+- 台词自然口语，像真人聊天，别写小说腔，别重复玩家的话。`;
+}
+function parseTurnJSON(raw){
+let s=String(raw||'').replace(/```(?:json)?/gi,'').trim();
+const a=s.indexOf('{'), b=s.lastIndexOf('}');
+if (a<0||b<=a) throw new Error('no json');
+const obj=JSON.parse(s.slice(a,b+1));
+if (!Array.isArray(obj.lines)||!obj.lines.length) throw new Error('no lines');
+obj.lines=obj.lines.filter(l=>l&&l.text).map(l=>({
+who:['znyx','cyjg','ljy','narrate'].includes(l.who)?l.who:'narrate',
+text:String(l.text), expr:EXPRS.includes(l.expr)?l.expr:'nrm'}));
+obj.options=Array.isArray(obj.options)?obj.options.filter(o=>typeof o==='string'&&o.trim()).slice(0,4):[];
+if (!obj.options.length) obj.options=['嗯，然后呢？','哈哈，真的假的','我先走啦，改天聊'];
+obj.affection=(obj.affection&&typeof obj.affection==='object')?obj.affection:{};
+return obj;
+}
+async function askAI(id, playerText){
+if (busy) return;
+busy=true;
+optsBox.style.display='none';
+const ch=CHARACTERS.find(c=>c.id===id);
+dlgName.textContent=ch.name;
+dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
+dlgText.textContent='……'; dlgNext.textContent='';
+setExpr(id,'nrm');
+const hist=histories[id];
+hist.push({role:'user',content:playerText});
+try{
+const resp=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{
+method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
+body:JSON.stringify({model:cfg.model, temperature:.85, max_tokens:700,
+messages:[{role:'system',content:systemPrompt(id)},...hist.slice(-14)]})
+});
+if(!resp.ok) throw new Error('HTTP '+resp.status);
+const data=await resp.json();
+const raw=data.choices?.[0]?.message?.content||'';
+const turn=parseTurnJSON(raw);
+hist.push({role:'assistant',content:raw});
+if (talkingTo===id) playTurn(id,turn);
+}catch(err){
+hist.pop();
+if (talkingTo===id){
+playTurn(id,{lines:[{who:'narrate',text:`（AI 连接出了点问题：${err.message}。检查一下右上角…不，左上角的 AI 设置，或者先用演示台词聊。）`}],
+options:['再试一次','算了，我先逛逛']});
+// 把“再试一次”接回 AI
+currentOptions=null;
+const retry=()=>{
+optsBox.innerHTML=''; optsBox.style.display='flex';
+for (const [label,fn] of [['再试一次',()=>askAI(id,playerText)],
+['算了，我先逛逛',()=>closeDialog()]]){
+const b=document.createElement('button'); b.className='optBtn'; b.textContent=label;
+b.onclick=()=>{optsBox.style.display='none'; fn();};
+optsBox.appendChild(b);
+}
+};
+const wait=setInterval(()=>{ if(!lineQueue.length &&!typing){ clearInterval(wait); retry();}},300);
+}
+}finally{ busy=false;}
+}
+
+/* ---- 演示台词（无 Key） ---- */
+const DEMO = {
+znyx:[
+{lines:[{who:'znyx',text:'嗯？你是新来的转校生吧。',expr:'nrm'},
+{who:'znyx',text:'我叫张宁远。电脑软件出问题可以找我，硬件别找，找我也没用。',expr:'nrm'}],
+options:[
+{text:'你耳机上是小兔子吗？好可爱',reply:{lines:[{who:'znyx',text:'……嗯，紫色小兔子。',expr:'shy'},{who:'znyx',text:'别盯着看，怪不好意思的。',expr:'shy'}],affection:{znyx:3},
+options:[{text:'你在听什么歌？',reply:{lines:[{who:'znyx',text:'没听歌，在脑子里跑代码。',expr:'nrm'},{who:'znyx',text:'刚写了个小程序，能自动把作业答案排版。……别告诉老师。',expr:'hap'}],affection:{znyx:2},options:demoLoop('znyx')}},
+{text:'哈哈，那我先不打扰你了',reply:{lines:[{who:'znyx',text:'嗯。……等下，加个好友吧，有 bug 喊我。',expr:'nrm'}],affection:{znyx:2},options:demoLoop('znyx')}}]}},
+{text:'编程高手！教我写代码吧',reply:{lines:[{who:'znyx',text:'哦？你对这个感兴趣？',expr:'sur'},{who:'znyx',text:'那先从「Hello World」开始。别小看它，多少人的第一行代码都是它。',expr:'hap'}],affection:{znyx:3},options:demoLoop('znyx')}},
+{text:'（默默走开）',reply:{lines:[{who:'narrate',text:'你转身走开了。她重新戴上耳机，半睁着眼望着夕阳。'}],options:demoLoop('znyx')}}]},
+],
+cyjg:[
+{lines:[{who:'cyjg',text:'……是你啊，同桌。',expr:'nrm'},
+{who:'cyjg',text:'放学不回家，在街上晃什么。别问，问就是祖传的散步。',expr:'dis'}],
+options:[
+{text:'去你家豆浆铺喝一杯？',reply:{lines:[{who:'cyjg',text:'……行吧。冰豆浆，我请。',expr:'shy'},{who:'cyjg',text:'先说好，只有一杯。……你要喝两杯也行，别告诉爷爷是我说的。',expr:'hap'}],affection:{cyjg:4},options:demoLoop('cyjg')}},
+{text:'你今天上课又睡着了',reply:{lines:[{who:'cyjg',text:'……无语。那叫闭目养神。',expr:'ann'},{who:'cyjg',text:'再说，年级睡神的称号不是白来的。',expr:'irr'}],affection:{cyjg:1},options:demoLoop('cyjg')}},
+{text:'你头发乱了，我帮你理理',reply:{lines:[{who:'cyjg',text:'！……别、别碰。',expr:'sur'},{who:'cyjg',text:'……耳、耳朵红是热的，黄昏太热了。',expr:'shy'}],affection:{cyjg:3},options:demoLoop('cyjg')}}]},
+],
+ljy:[
+{lines:[{who:'ljy',text:'哇——新同学！站住站住！',expr:'hap'},
+{who:'ljy',text:'我是班长李佳瑜，本班情报中心，有事问我，没事也问我！',expr:'hap'}],
+options:[
+{text:'班长，有什么八卦吗？',reply:{lines:[{who:'ljy',text:'问对人了！66！',expr:'hap'},{who:'ljy',text:'听说常一江今天抄校规抄到第三遍了，还有张宁远写了个自动排版作业的小程序……别这么说是我告诉你的啊！',expr:'sur'}],affection:{ljy:3},options:demoLoop('ljy')}},
+{text:'你今天真好看',reply:{lines:[{who:'ljy',text:'哎呀——真的吗？',expr:'shy'},{who:'ljy',text:'哼哼，本班长当然好看。不过你眼光不错，记你一功！',expr:'hap'}],affection:{ljy:4},options:demoLoop('ljy')}},
+{text:'我先走了，班长再见',reply:{lines:[{who:'ljy',text:'喂喂！跑什么！',expr:'ann'},{who:'ljy',text:'……算了，明天教室见。记得带作业！',expr:'nrm'}],affection:{ljy:1},options:demoLoop('ljy')}}]},
+],
+};
+function demoLoop(id){
+const lines={
+znyx:[{who:'znyx',text:'……嗯。还有事？没事我继续想代码了。',expr:'nrm'}],
+cyjg:[{who:'cyjg',text:'……还聊？行吧，反正回家也是睡觉。',expr:'nrm'}],
+ljy:[{who:'ljy',text:'还有还有！我跟你说——',expr:'hap'}],
+}[id];
+return [{text:'接着聊聊',replyFn:()=>({lines,affection:{[id]:1},options:demoLoop(id)})},
+{text:'我先逛逛，改天聊',replyFn:()=>({lines:[{who:'narrate',text:'你挥挥手走开了。她还在街边，夕阳把影子拉得很长。'}],options:demoLoop(id)})}];
+}
+
+/* ================= 设置与开始 ================= */
+const settingsMask=document.getElementById('settingsMask');
+function openSettings(){
+document.getElementById('cfgBase').value=cfg.base;
+document.getElementById('cfgKey').value=cfg.key;
+document.getElementById('cfgModel').value=cfg.model;
+settingsMask.style.display='flex';
+}
+document.getElementById('btnSettings').onclick=openSettings;
+document.getElementById('btnCloseCfg').onclick=()=>settingsMask.style.display='none';
+document.getElementById('btnSaveCfg').onclick=()=>{
+cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-ai.cn/v1',
+key:document.getElementById('cfgKey').value.trim(),
+model:document.getElementById('cfgModel').value.trim()||'agnes-3.0-flash'};
+localStorage.setItem('xyl3d_ai_cfg',JSON.stringify(cfg));
+settingsMask.style.display='none';
+toast(cfg.key?'AI 已接入，走近她们聊聊吧':'已保存，未填 Key 时用演示台词');
+};
+document.getElementById('btnStart').onclick=()=>{
+started=true;
+document.getElementById('startMask').style.display='none';
+toast('走近人物，按 E 或点她对话');
+};
+
+/* ================= 主循环 ================= */
+const clock=new THREE.Clock();
+const projV=new THREE.Vector3();
+function tick(){
+requestAnimationFrame(tick);
+const dt=Math.min(clock.getDelta(),0.1);
+const t=clock.elapsedTime;
+if (!started){ // 开始前缓慢环绕展示
+camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
+camera.lookAt(0,1.4,-2);
+} else updatePlayer(dt);
+for (const ch of CHARACTERS){
+const o=charObjs[ch.id];
+// Y 轴 billboard + 呼吸浮动
+o.plane.rotation.y=Math.atan2(camera.position.x-ch.pos[0], camera.position.z-ch.pos[1]);
+o.plane.position.y=(SPRITE_MODE==='local'?1.68:1.35)/2 + Math.sin(t*1.6+o.bobPhase)*0.012;
+// 名字牌投影
+projV.set(ch.pos[0], (SPRITE_MODE==='local'?1.86:1.52), ch.pos[1]).project(camera);
+const behind=projV.z>1;
+o.plate.style.opacity=behind?0:1;
+o.plate.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
+o.plate.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
+const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+o.plate.classList.toggle('near', started &&!talkingTo && d<3.4);
+}
+renderer.render(scene,camera);
+}
+tick();
+addEventListener('resize',()=>{
+camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+
+// 调试/测试钩子
+window.__game={player, aff, openDialog, closeDialog, setExpr,
+start:()=>document.getElementById('btnStart').click(),
+get talkingTo(){return talkingTo;}};

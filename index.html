@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>学院路物语 3D 预览版</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
+  #scene{position:fixed;inset:0}
+  canvas{display:block}
+  /* 人物名字牌 */
+  .nameplate{position:fixed;transform:translate(-50%,-100%);pointer-events:none;text-align:center;z-index:5;transition:opacity .2s}
+  .nameplate .nm{display:inline-block;background:rgba(30,20,50,.72);border:1px solid rgba(200,170,255,.55);border-radius:999px;padding:2px 12px;font-size:13px;letter-spacing:2px;text-shadow:0 1px 2px #000}
+  .nameplate .tip{display:none;margin-top:4px;background:rgba(255,190,90,.92);color:#4a2c00;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:700}
+  .nameplate.near .tip{display:inline-block;animation:bob 1s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+  /* 好感面板 */
+  #affPanel{position:fixed;top:12px;right:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px);width:214px}
+  #affPanel h4{font-size:12px;letter-spacing:3px;color:#d9c6ff;margin-bottom:6px;font-weight:600}
+  .affRow{display:flex;align-items:center;gap:7px;font-size:13px;padding:2px 0;position:relative}
+  .affRow .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  .affRow .who{width:52px}
+  .affRow .bar{flex:1;height:6px;background:rgba(255,255,255,.16);border-radius:3px;overflow:hidden}
+  .affRow .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff8fb5,#ff5f8f);border-radius:3px;transition:width .6s}
+  .affRow .val{width:30px;text-align:right;color:#ffd7e4;font-variant-numeric:tabular-nums}
+  .affFloat{position:absolute;right:0;top:-4px;color:#ff9ec0;font-weight:800;font-size:14px;pointer-events:none;animation:floatUp 1.4s ease-out forwards;text-shadow:0 1px 3px #000}
+  @keyframes floatUp{to{transform:translateY(-26px);opacity:0}}
+  /* 设置按钮 */
+  #btnSettings{position:fixed;top:12px;left:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);color:#e8dcff;border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px)}
+  #btnSettings:hover{background:rgba(60,40,100,.8)}
+  /* 对话框 */
+  #dialog{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;width:min(860px,94vw);z-index:30;display:none}
+  #dlgBox{background:linear-gradient(180deg,rgba(26,18,48,.88),rgba(16,10,34,.93));border:1px solid rgba(200,170,255,.45);border-radius:14px;padding:20px 24px 14px;box-shadow:0 10px 40px rgba(0,0,0,.55);cursor:pointer;position:relative;backdrop-filter:blur(8px)}
+  #dlgName{position:absolute;top:-14px;left:20px;background:linear-gradient(90deg,#7b4fd0,#a06be0);border-radius:8px;padding:3px 16px;font-size:14px;font-weight:700;letter-spacing:2px;box-shadow:0 3px 10px rgba(0,0,0,.4)}
+  #dlgText{font-size:17px;line-height:1.75;min-height:60px;text-shadow:0 1px 2px #000;white-space:pre-wrap}
+  #dlgNext{text-align:right;font-size:12px;color:#c9b3f5;height:16px}
+  #dlgNext.on{animation:bob 1s ease-in-out infinite}
+  #dlgBar{display:flex;gap:8px;margin-top:8px}
+  #dlgInput{flex:1;background:rgba(255,255,255,.1);border:1px solid rgba(200,170,255,.4);border-radius:9px;color:#fff;padding:9px 13px;font-size:14px;outline:none}
+  #dlgInput:focus{border-color:#b78fff;background:rgba(255,255,255,.16)}
+  #dlgInput::placeholder{color:rgba(255,255,255,.45)}
+  .dlgBtn{background:rgba(123,79,208,.85);border:none;color:#fff;border-radius:9px;padding:9px 18px;font-size:14px;cursor:pointer}
+  .dlgBtn:hover{background:#8f63e0}
+  #btnLeave{background:rgba(255,255,255,.14)}
+  #btnLeave:hover{background:rgba(255,255,255,.25)}
+  /* 选项 */
+  #options{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:31;display:none;flex-direction:column;gap:12px;width:min(520px,90vw)}
+  .optBtn{background:rgba(24,16,48,.88);border:1px solid rgba(200,170,255,.6);color:#f2eaff;border-radius:12px;padding:14px 20px;font-size:16px;cursor:pointer;text-align:center;transition:all .15s;backdrop-filter:blur(6px)}
+  .optBtn:hover{background:rgba(123,79,208,.9);transform:scale(1.03);border-color:#d9c6ff}
+  /* 开始遮罩 */
+  #startMask{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 65%,rgba(90,50,140,.35),rgba(10,6,24,.82) 75%);text-align:center;padding:20px}
+  #startMask h1{font-size:clamp(34px,7vw,58px);letter-spacing:8px;text-shadow:0 4px 24px rgba(160,107,224,.8);font-weight:800}
+  #startMask .sub{margin-top:8px;color:#ffd9a0;letter-spacing:6px;font-size:clamp(13px,2.5vw,17px)}
+  #startMask .how{margin-top:26px;line-height:2;color:#e8dcff;font-size:15px;background:rgba(20,12,40,.55);border:1px solid rgba(200,170,255,.3);border-radius:14px;padding:14px 30px}
+  #btnStart{margin-top:30px;background:linear-gradient(90deg,#7b4fd0,#c05fd0);border:none;color:#fff;font-size:19px;font-weight:700;letter-spacing:4px;border-radius:999px;padding:14px 56px;cursor:pointer;box-shadow:0 8px 30px rgba(160,80,220,.5);transition:transform .15s}
+  #btnStart:hover{transform:scale(1.05)}
+  #startMask .note{margin-top:16px;font-size:12px;color:rgba(255,255,255,.55)}
+  /* 设置弹窗 */
+  #settingsMask{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(8,4,20,.7)}
+  #settingsBox{background:#221640;border:1px solid rgba(200,170,255,.45);border-radius:16px;padding:26px 28px;width:min(440px,92vw)}
+  #settingsBox h3{letter-spacing:3px;margin-bottom:16px}
+  #settingsBox label{display:block;font-size:13px;color:#c9b3f5;margin:12px 0 5px}
+  #settingsBox input{width:100%;background:rgba(255,255,255,.09);border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
+  #settingsBox .row{display:flex;gap:10px;margin-top:22px}
+  #settingsBox .row button{flex:1;border:none;border-radius:9px;padding:11px;font-size:15px;cursor:pointer;color:#fff}
+  #btnSaveCfg{background:linear-gradient(90deg,#7b4fd0,#a06be0)}
+  #btnCloseCfg{background:rgba(255,255,255,.15)}
+  #settingsBox .hint{font-size:12px;color:rgba(255,255,255,.5);line-height:1.7;margin-top:14px}
+  /* 虚拟摇杆 */
+  #joy{position:fixed;left:26px;bottom:110px;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.3);z-index:25;display:none;touch-action:none}
+  #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;border-radius:50%;background:rgba(200,170,255,.55);transform:translate(-50%,-50%)}
+  #toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:40;background:rgba(24,16,48,.9);border:1px solid rgba(200,170,255,.5);border-radius:10px;padding:9px 20px;font-size:14px;display:none}
+  @media (max-width:640px){
+    #affPanel{min-width:138px;padding:8px 10px}
+    #dlgText{font-size:15px;min-height:54px}
+    #joy{display:block}
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<button id="btnSettings">⚙ AI 设置</button>
+
+<div id="affPanel">
+  <h4>💗 好感度</h4>
+  <div id="affRows"></div>
+</div>
+
+<div id="toast"></div>
+
+<div id="options"></div>
+
+<div id="dialog">
+  <div id="dlgBox">
+    <div id="dlgName">？？？</div>
+    <div id="dlgText"></div>
+    <div id="dlgNext">▼ 点击继续</div>
+  </div>
+  <div id="dlgBar">
+    <input id="dlgInput" type="text" placeholder="自由输入，和她说点什么…" maxlength="200">
+    <button class="dlgBtn" id="btnSend">发送</button>
+    <button class="dlgBtn" id="btnLeave">离开</button>
+  </div>
+</div>
+
+<div id="joy"><div id="joyKnob"></div></div>
+
+<div id="startMask">
+  <h1>学院路物语</h1>
+  <div class="sub">3 D 预 览 版</div>
+  <div class="how">
+    放学后的学院路口，张宁远、常一江、李佳瑜都在街边。<br>
+    <b>WASD / 方向键</b> 移动（Shift 疾跑） · <b>拖动鼠标</b> 转视角<br>
+    走近人物按 <b>E</b> 对话（也可以直接点她）· 聊着聊着走开也行<br>
+    移动端：左下摇杆移动，拖动屏幕转视角，点人物对话
+  </div>
+  <button id="btnStart">开 始 漫 步</button>
+  <div class="note">展示版本 · 填入自己的 API Key 可接入 AI 对话，不填也能用演示台词游玩</div>
+</div>
+
+<div id="settingsMask">
+  <div id="settingsBox">
+    <h3>⚙ AI 设置</h3>
+    <label>接口地址 Base</label>
+    <input id="cfgBase" type="text" placeholder="https://api.agnes-ai.cn/v1">
+    <label>API Key</label>
+    <input id="cfgKey" type="password" placeholder="sk-…（只存在你自己的浏览器里）">
+    <label>模型</label>
+    <input id="cfgModel" type="text" placeholder="agnes-3.0-flash">
+    <div class="row">
+      <button id="btnSaveCfg">保存</button>
+      <button id="btnCloseCfg">关闭</button>
+    </div>
+    <div class="hint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。不填 Key 时使用内置演示台词。</div>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
