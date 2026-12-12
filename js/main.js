@@ -426,12 +426,23 @@ const plate = document.createElement('div');
 plate.className='nameplate';
 plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">按 E 对话</span>`;
 document.body.appendChild(plate);
-charObjs[ch.id] = { ch, group, plane, mat, plate, blobShadow:shadow, expr:'nrm', texCache:{}, baseY:plane.position.y};
+const bubble=document.createElement('div');
+bubble.className='emobubble';
+document.body.appendChild(bubble);
+charObjs[ch.id] = { ch, group, plane, mat, plate, bubble, blobShadow:shadow, expr:'nrm', emoExpr:'nrm', texCache:{}, baseY:plane.position.y};
 setExpr(ch.id,'nrm');
 }
 function setExpr(id, expr){
 const o = charObjs[id]; if(!o ||!EXPRS.includes(expr)) return;
-o.expr = expr;
+o.expr = expr; o.emoExpr = expr;
+// 模型模式表情三件套：情绪姿态（tick 里叠骨骼）+ 头顶气泡 + 对话框立绘头像
+if (o.bubble){
+const sym=(prefs.charMode!=='sprite' && o.model)? EMO_BUBBLE[expr] : null;
+if (sym && talkingTo===id){ o.bubble.textContent=sym;
+o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on'); }
+else o.bubble.classList.remove('on');
+}
+if (talkingTo===id) updateDlgAvatar(o.ch, expr);
 if (o.texCache[expr]){ o.mat.map=o.texCache[expr]; o.mat.needsUpdate=true; return;}
 texLoader.load(spriteUrl(o.ch,expr), t=>{
 t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
@@ -444,6 +455,20 @@ texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texC
 }
 
 
+/* 对话框立绘头像：只在模型模式显示（立绘模式街上已能看见表情，不重复；
+   无模型的常一江同理）。全身图 CSS 裁上半身，表情随 expr 换图，预加载防闪。 */
+const dlgAvatarEl=document.getElementById('dlgAvatar');
+const dlgAvatarImg=dlgAvatarEl.querySelector('img');
+function updateDlgAvatar(ch, expr){
+const o=ch&&charObjs[ch.id];
+if (!ch || !o || !o.model || prefs.charMode==='sprite'){ dlgAvatarEl.style.display='none'; return; }
+dlgAvatarEl.className = SPRITE_MODE==='remote'? 'remote':'';
+const url=spriteUrl(ch, EXPRS.includes(expr)?expr:'nrm');
+if (dlgAvatarImg.dataset.url!==url){ dlgAvatarImg.dataset.url=url; dlgAvatarImg.src=url;
+dlgAvatarEl.classList.remove('pop'); void dlgAvatarEl.offsetWidth; dlgAvatarEl.classList.add('pop'); }
+dlgAvatarEl.style.display='block';
+}
+function preloadAvatar(ch){ for (const e of EXPRS){ const i=new Image(); i.src=spriteUrl(ch,e); } }
 applyEnv(); // 人物已建好，按存档时段刷接触影/提亮（首次调用时 charObjs 还空）
 /* ================= 3D 模型角色（有 model 的角色用真模型，立绘作加载前/失败兜底） ================= */
 const gltfLoader = new GLTFLoader();
@@ -468,6 +493,60 @@ run:{ upper:8, fore:4, elbow:8, hand:2, sway:3 },      // 小女生跑姿，只�
 talk:{ upper:-3, fore:-1, elbow:0, hand:0, sway:0 },   // 说话手势自然，胳膊收贴不外张
 jump:{ upper:12, fore:6, elbow:6, hand:3, sway:0 },    // 跳起双臂张开，可爱轻盈
 };
+/* 表情情绪姿态（照三人全身立绘各表情姿势复刻，骨骼偏移能做到几分做几分）
+   角度均为世界轴偏移（度）：headP 头前倾+/后仰-，headY 头左转+/右转-，headR 头右倾+/左倾-
+   spineP 上身前倾，raise 手臂前抬，out 手臂外展（负=内收），bend 肘前屈，yaw 前臂内收横过身体
+   raise/out/bend/yaw 为双臂同值，raiseL 等单侧键覆盖；bounce 开心小跳，shake 哭肩抖，
+   tap 脚尖点地，wave 摆手，sway 害羞轻晃。只在对话且模型模式时叠加，平滑过渡。 */
+const EMO_POSE={
+nrm:{},
+// 开心：张宁远/李佳瑜双手合胸前倾、膝并拢；常一江胜利手势+叉腰（单侧覆盖）
+hap:{headP:6,spineP:7,raise:47,out:-8,bend:85,yaw:27,bounce:1},
+// 害羞：低头、双手身前捏裙摆/攥下摆、缩肩、膝内扣
+shy:{headP:21,headY:9,spineP:9,raise:19,out:-9,bend:32,yaw:24,sway:1},
+// 惊讶：后仰、双手抬到胸前/耳机边
+sur:{headP:-11,spineP:-8,raise:54,out:5,bend:90,yaw:12},
+// 生气：张宁远/李佳瑜抱臂；常一江叉腰前倾（单侧覆盖）
+ann:{headP:5,headY:-7,headR:5,spineP:4,raise:31,out:-13,bend:102,yaw:40},
+// 烦躁：张宁远托腮斜瞥+另一臂抱臂；李佳瑜扶额/推眼镜；常一江抓后脑勺（单侧覆盖）
+irr:{headP:7,headY:-11,headR:7,spineP:3,raiseL:27,outL:-11,bendL:96,yawL:36,
+     raiseR:36,outR:-4,bendR:120,yawR:15},
+// 嫌弃：张宁远/常一江摆手、下巴微抬斜睥；李佳瑜推眼镜+抱臂（单侧覆盖）
+dis:{headP:-7,headY:-13,headR:6,spineP:-2,raiseL:8,outL:-4,bendL:16,yawL:6,
+     raiseR:50,outR:19,bendR:44,yawR:0,wave:1},
+// 哭：低头、肩抖；张宁远攥裙摆，常一江/李佳瑜抹泪（单侧覆盖）
+cry:{headP:25,spineP:11,raise:17,out:-7,bend:24,yaw:18,shake:1},
+};
+const EMO_POSE_CHAR={
+znyx:{ ann:{tap:1} }, // 生气抱臂+脚尖点地
+cyjg:{
+ hap:{headR:6,spineP:4,raiseL:-7,outL:27,bendL:58,yawL:8,   // 左手叉腰
+      raiseR:58,outR:6,bendR:34,yawR:0},                    // 右手胜利手势前伸
+ ann:{headP:7,headY:0,headR:0,spineP:9,raise:-9,out:31,bend:64,yaw:7}, // 双手叉腰前倾
+ irr:{headP:9,headY:11,headR:-6,raiseL:7,outL:-3,bendL:20,yawL:4,     // 左手插兜
+      raiseR:24,outR:56,bendR:132,yawR:0},                            // 右手抓后脑勺
+ dis:{raiseL:7,outL:-3,bendL:20,yawL:4},                              // 左手插兜，右手摆手
+ cry:{raiseL:10,outL:-5,bendL:16,yawL:6,raiseR:42,outR:2,bendR:126,yawR:13}, // 右臂抹泪
+},
+ljy:{
+ irr:{headP:11}, // 扶额叹气，头更低
+ dis:{headP:-2,headY:-11,headR:8,raiseL:28,outL:-12,bendL:98,yawL:38, // 左臂抱臂
+      raiseR:38,outR:-3,bendR:121,yawR:9,wave:0},                     // 右手推眼镜
+ cry:{raiseL:10,outL:-5,bendL:16,yawL:6,raiseR:42,outR:2,bendR:124,yawR:12}, // 抹眼泪
+},
+};
+const EMO_KEYS=['headP','headY','headR','spineP','spineR','raiseL','raiseR','outL','outR',
+'bendL','bendR','yawL','yawR','bounce','shake','tap','wave','sway'];
+function emoPoseFor(id,expr){
+const p={}; for (const k of EMO_KEYS) p[k]=0;
+const apply=src=>{ if(!src) return;
+for (const s of ['raise','out','bend','yaw']) if (src[s]!==undefined){ p[s+'L']=src[s]; p[s+'R']=src[s]; }
+for (const k of EMO_KEYS) if (src[k]!==undefined) p[k]=src[k]; };
+apply(EMO_POSE[expr]); apply(EMO_POSE_CHAR[id]&&EMO_POSE_CHAR[id][expr]);
+return p;
+}
+// 头顶情绪气泡符号（照立绘自带符号：开心星星/惊讶感叹号/生气怒气/烦躁叹气云/哭泪滴）
+const EMO_BUBBLE={hap:'✨',shy:'💗',sur:'❗',ann:'💢',irr:'💨',dis:'✋',cry:'💧'};
 function applyCharMode(){
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
@@ -477,7 +556,9 @@ o.model.visible = useModel;
 if (o.fillLight) o.fillLight.visible = useModel;
 // 模型模式藏立绘面片（保留作点击判定）；立绘模式恢复
 o.mat.opacity = useModel?0:1; o.mat.depthWrite = !useModel; o.mat.needsUpdate=true;
+if (!useModel && o.bubble) o.bubble.classList.remove('on');
 }
+if (talkingTo){ const o=charObjs[talkingTo]; if (o) updateDlgAvatar(o.ch,o.expr); }
 }
 function playModelAnim(o, name){
 if (!o.actions || o.curAnim===name || !o.actions[name]) return;
@@ -550,6 +631,10 @@ if (n.name.endsWith('LeftForeArm')) o.foreL=n;
 if (n.name.endsWith('RightForeArm')) o.foreR=n;
 if (n.name.endsWith('LeftHand')) o.handL=n;
 if (n.name.endsWith('RightHand')) o.handR=n;
+if (n.name.endsWith('Head')) o.head=n;
+if (n.name.endsWith('Neck')) o.neck=n;
+if (n.name.endsWith('Spine2')) o.spine=n;
+else if (!o.spine && (n.name.endsWith('Spine1')||n.name.endsWith('Spine'))) o.spine=n;
 });
 o.group.add(model);
 o.model=model;
@@ -962,6 +1047,7 @@ if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(tr
 talkingTo=id;
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
+preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr);
 // 面向她
 player.yaw = Math.atan2(-(ch.pos[0]-player.pos.x), -(ch.pos[1]-player.pos.z));
 player.pitch = -0.03;
@@ -975,6 +1061,8 @@ lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 talkingTo=null; lineQueue=[]; currentOptions=null;
 dlg.style.display='none'; optsBox.style.display='none';
+dlgAvatarEl.style.display='none';
+for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble) o.bubble.classList.remove('on'); }
 saveState();
 }
 document.getElementById('btnLeave').onclick=closeDialog;
@@ -983,7 +1071,8 @@ let lineSeq=0, waitingVoice=false, currentPresent=null;
 function showLine(line){
 const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
-if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';}
+if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';
+dlgAvatarEl.style.display='none';}
 else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
 if (line.expr) setExpr(ch.id,line.expr);}
@@ -1135,6 +1224,7 @@ hist.pop();
 stopThink();
 if (talkingTo===id){
 dlgName.textContent='系统';
+dlgAvatarEl.style.display='none';
 dlgName.style.background='#8a3b5e';
 dlgText.textContent=`AI 请求失败：${err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`;
 dlgNext.textContent='';
@@ -1796,7 +1886,7 @@ if (o.model){
  o.model.rotation.y+=dy*Math.min(1,dt*4);
  // mixer 更新前先还原骨骼到上一帧动画姿态：否则 mixer 会把叠加的偏移
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
- const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR].filter(Boolean);
+ const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
  if (o.poseSaved) for (const [bone,q] of o.poseSaved) bone.quaternion.copy(q);
  if (o.mixer) o.mixer.update(dt);
  o.poseSaved=offsetBones.map(b=>[b,b.quaternion.clone()]);
@@ -1860,11 +1950,42 @@ if (o.model){
    // 跑步轻微弹跳感（走路不加）
    o.model.position.y=o.curAnim==='run'? Math.abs(Math.sin(phase))*0.018*k : 0;
  } else o.model.position.y=0;
+ // 表情情绪姿态：对话且模型模式时按立绘姿势叠骨骼偏移（参数平滑、强度淡入淡出）
+ const emoOn=(talkingTo===ch.id && prefs.charMode!=='sprite')?1:0;
+ o.emoAmt=(o.emoAmt??0)+(emoOn-(o.emoAmt??0))*Math.min(1,dt*4.5);
+ if (o.emoAmt>0.01){
+   const tgt=emoPoseFor(ch.id,o.emoExpr||'nrm');
+   if (!o.emoCur){ o.emoCur={}; for (const k of EMO_KEYS) o.emoCur[k]=0; }
+   for (const k of EMO_KEYS) o.emoCur[k]+=(tgt[k]-o.emoCur[k])*Math.min(1,dt*6);
+   const e=o.emoCur, k=o.emoAmt;
+   const fwdE=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const latE=new THREE.Vector3(fwdE.z,0,-fwdE.x);
+   const upE=new THREE.Vector3(0,1,0);
+   const shakeR=e.shake? Math.sin(t*27)*1.7*e.shake:0;   // 哭：肩抖
+   const swayR=e.sway? Math.sin(t*1.9)*2.2*e.sway:0;      // 害羞：轻晃
+   if (o.spine){ applyWorldRot(o.spine,latE,e.spineP*0.65*k);
+     applyWorldRot(o.spine,fwdE,(e.spineR+shakeR+swayR)*k); }
+   if (o.neck){ applyWorldRot(o.neck,latE,(e.headP*0.35+e.spineP*0.2)*k);
+     applyWorldRot(o.neck,upE,e.headY*0.4*k); }
+   if (o.head){ applyWorldRot(o.head,latE,e.headP*0.75*k);
+     applyWorldRot(o.head,upE,e.headY*0.7*k);
+     applyWorldRot(o.head,fwdE,(e.headR+shakeR*0.6+swayR*0.5)*k); }
+   // 手臂：前抬绕侧轴（负）、外展绕朝向轴（左正右负）、肘屈绕侧轴（负）、前臂内收绕竖轴（左负右正）
+   if (o.armL){ applyWorldRot(o.armL,latE,-e.raiseL*k); applyWorldRot(o.armL,fwdE,e.outL*k); }
+   if (o.armR){ applyWorldRot(o.armR,latE,-e.raiseR*k); applyWorldRot(o.armR,fwdE,-e.outR*k); }
+   if (o.foreL){ applyWorldRot(o.foreL,latE,-e.bendL*k); applyWorldRot(o.foreL,upE,-e.yawL*k); }
+   if (o.foreR){ applyWorldRot(o.foreR,latE,-e.bendR*k);
+     applyWorldRot(o.foreR,upE,(e.yawR+(e.wave?Math.sin(t*8.5)*16*e.wave:0))*k); }
+   if (e.tap && o.footR) applyWorldRot(o.footR,latE,Math.sin(t*9.5)*11*e.tap*k); // 生气脚尖点地
+   if (e.bounce) o.model.position.y+=Math.abs(Math.sin(t*7.2))*0.032*e.bounce*k; // 开心小跳
+ }
  // 补光贴在模型正前方偏上，朝向哪边亮哪边（正面永远看得清）
  if (o.fillLight){ const fy=o.model.rotation.y;
    o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,2.0,ch.pos[1]+Math.cos(fy)*1.6); }
+ // 非平常表情时切待机作底子叠立绘情绪姿势（说话手势会把姿势搅乱）；平常表情照常说话手势
  if (!window.__forceAnim) playModelAnim(o,
-   talkingTo===ch.id? 'talk' : roamState==='walk'? 'walk' : 'idle');
+   talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
+   : roamState==='walk'? 'walk' : 'idle');
 }
 // 名字牌投影
 projV.set(ch.pos[0], (SPRITE_MODE==='local'?1.86:1.52), ch.pos[1]).project(camera);
@@ -1874,6 +1995,12 @@ o.plate.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
 o.plate.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
 const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
 o.plate.classList.toggle('near', started &&!talkingTo && d<3.4);
+if (o.bubble && o.bubble.classList.contains('on')){
+projV.set(ch.pos[0],1.94,ch.pos[1]).project(camera);
+o.bubble.style.opacity=projV.z>1?0:1;
+o.bubble.style.left=((projV.x*0.5+0.5)*innerWidth+42)+'px';
+o.bubble.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
+}
 }
 renderer.render(scene,camera);
 }
@@ -1884,7 +2011,7 @@ renderer.setSize(innerWidth,innerHeight);
 });
 
 // 调试/测试钩子
-window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv,
+window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt,
