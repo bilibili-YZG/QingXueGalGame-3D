@@ -41,6 +41,34 @@ prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''}, prefs.voices||{})
 const LANGS={zh:{name:'中文',hint:'zh',boost:'Chinese'},ja:{name:'日语',hint:'ja',boost:'Japanese'},
 en:{name:'英语',hint:'en',boost:'English'},ko:{name:'韩语',hint:'ko',boost:'Korean'}};
 function langOf(c){ return LANGS[c]?c:'zh'; }
+/* 语言校验：按文字系统粗判一句话到底是哪种语言（假名=日语/谚文=韩语/拉丁字母占优=英语/汉字=中文）。
+   游戏中途切语言时历史台词是旧语言，模型容易被带偏继续旧语言、或把 text/tts 两字段写反，
+   靠这里校验发现并自动纠正一轮；语音合成前也用它核对，宁可不出声也不拿外语腔硬读中文（诡异音源头）。 */
+function scriptCounts(s){ const t=String(s||'');
+return { kana:(t.match(/[ぁ-んァ-ヶ]/g)||[]).length, hangul:(t.match(/[가-힣]/g)||[]).length,
+han:(t.match(/[一-鿿]/g)||[]).length, latin:(t.match(/[A-Za-z]/g)||[]).length }; }
+function detectLang(s){ const c=scriptCounts(s);
+if (c.kana>0) return 'ja';
+if (c.hangul>0) return 'ko';
+if (c.latin>=3 && c.latin>=c.han) return 'en';
+if (c.han>0) return 'zh';
+return null; }
+function langMatches(s,lang){ const c=scriptCounts(s), total=c.kana+c.hangul+c.han+c.latin;
+if (total<3) return true; // 太短（嗯/OK/名字）判不准，放行
+if (lang==='ja') return c.kana>0 && c.hangul===0; // 自然日语必带假名；纯汉字多半是没切过来的中文
+if (lang==='ko') return c.hangul>0 && c.kana===0;
+if (lang==='en') return c.latin>=3 && c.latin>=c.han && c.kana===0 && c.hangul===0;
+return c.han>0 && c.kana===0 && c.hangul===0 && c.latin<=c.han*2+4; } // zh：容忍 AI/OK 等少量英文
+const FALLBACK_OPTIONS={zh:['嗯，然后呢？','哈哈，真的假的','我先走啦，改天聊'],
+ja:['うん、それで？','はは、本当？','そろそろ行くね、また今度'],
+en:['Mm-hm, and then?','Haha, really?','I should go, talk later'],
+ko:['응, 그래서?','하하, 진짜?','나 먼저 갈게, 다음에 얘기하자']};
+function langDirective(){ reloadPrefs();
+const t=langOf(prefs.textLang), v=langOf(prefs.voiceLang), need=v!==t;
+return `【语言设置·最高优先级，覆盖对话历史】玩家刚把语言改成：显示语言=${LANGS[t].name}，语音语言=${LANGS[v].name}，从这一轮起立刻生效。对话历史里旧语言的台词只是旧设置下的记录，绝对不要被它带偏、不要模仿它的语言。`
++`\n- lines 的 text、旁白、options 只能用${LANGS[t].name}写，一个字都不许用其他语言（人名除外）。`
++(need?`\n- 每句角色台词必须带 "tts" 字段，只能用${LANGS[v].name}写，是 text 那句的自然${LANGS[v].name}版；text 是${LANGS[t].name}、tts 是${LANGS[v].name}，两个字段千万别写反。旁白可不带 tts。`
+:`\n- 不要带 tts 字段，text 本身就是${LANGS[t].name}，语音会直接读 text。`); }
 function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
 // 对话朗读/请求前现读最新保存的语音配置，设置改完立即生效，不吃旧缓存
 function reloadPrefs(){ try{ const saved=JSON.parse(localStorage.getItem('xyl3d_prefs')||'null');
@@ -49,6 +77,7 @@ if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg
 function syncVoicePrefsFromForm(){
 const g=id=>document.getElementById(id);
 if (!g('cfgVoiceLang')) return;
+const oldTextLang=langOf(prefs.textLang), oldVoiceLang=langOf(prefs.voiceLang);
 prefs.voiceOn=g('cfgVoiceOn').value==='on';
 prefs.ttsProvider=g('cfgTtsProvider').value;
 prefs.voiceLang=langOf(g('cfgVoiceLang').value);
@@ -58,6 +87,8 @@ prefs.ttsKey=cleanApiKey(g('cfgTtsKey').value);
 prefs.ttsModel=g('cfgTtsModel').value.trim()||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
 prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim(), ctrx:g('cfgVoiceCtrx').value.trim() };
 voiceWarned={}; savePrefs();
+if (langOf(prefs.textLang)!==oldTextLang || langOf(prefs.voiceLang)!==oldVoiceLang)
+toast('语言已切换：显示 '+LANGS[langOf(prefs.textLang)].name+' / 语音 '+LANGS[langOf(prefs.voiceLang)].name+'，下一轮对话生效');
 }
 // 自动存档恢复：对话上下文 / 剧情记录 / 位置视角
 try{ const h=JSON.parse(localStorage.getItem('xyl3d_hist')||'null');
@@ -979,20 +1010,6 @@ const next=c.actions[name];
 if (c.cur&&c.actions[c.cur]) c.actions[c.cur].fadeOut(0.35);
 next.reset().fadeIn(0.35).play(); c.cur=name;
 }
-gltfLoader.load('assets/models/c.glb',gltf=>{
-const m=gltf.scene;
-m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
-const box=new THREE.Box3().setFromObject(m);
-const size=box.getSize(new THREE.Vector3());
-const sc=0.34/Math.max(size.y,0.001); // 站高约34cm
-m.scale.setScalar(sc);
-m.position.y=-box.min.y*sc+0.015; // 脚底贴地留1.5cm,动画下沉不陷地
-c.group.add(m); c.model=m;
-c.mixer=new THREE.AnimationMixer(m);
-for (const clip of gltf.animations) c.actions[clip.name]=c.mixer.clipAction(clip);
-c.ready=true; catPlay(c,'cat_idle');
-window.__catReady=true;
-},undefined,err=>console.warn('猫模型加载失败',err));
 function catGroundY(c){ return Math.abs(c.pos[0])>3.6?0.14:0; }
 function catAvoid(c){ // 推出桌椅/售货机/树/路灯/人物,防穿物体
 const obs=[...PROP_OBSTACLES,[6.85,-8.5]];
@@ -1512,14 +1529,19 @@ if (!prefs.voiceOn || !line || line.who==='narrate') return null;
 const ch=CHARACTERS.find(c=>c.id===line.who);
 if (!ch) return null;
 const style=VOICE_STYLE[ch.id]||{rate:1,pitch:1,openai:'nova',instruction:''};
-// 显示语言与语音语言不一致时读 AI 附带的译文（tts 字段，旧 ja 字段兼容日语），没有就回退显示文本
+// 显示/语音语言严格分离：不一致时只读 AI 附带的 tts 译文，且必须真的是语音语言。
+// 缺译文或译文语言不对（旧语言残留/字段写反）就宁可这句不出声，也绝不拿外语腔硬读显示文本——那正是诡异音的来源。
 const vLang=langOf(prefs.voiceLang), tLang=langOf(prefs.textLang);
-const altText=line.tts||(vLang==='ja'?line.ja:'');
+let altText=line.tts||(vLang==='ja'?line.ja:''); // 旧 ja 字段只在语音语言=日语时才认，别的语言认了会把日语文本喂给英/韩合成
+if (altText && !langMatches(altText,vLang)) altText='';
 const useAlt=vLang!==tLang && altText;
-if (vLang!==tLang && !altText && !voiceWarned.nottstext){ voiceWarned.nottstext=true;
-toast('AI 这句没给'+LANGS[vLang].name+'版语音文本，先按显示文本读；下一句会自动要求它补'); }
+if (vLang!==tLang && !altText){ if (!voiceWarned.nottstext){ voiceWarned.nottstext=true;
+toast('AI 这句没给合格的'+LANGS[vLang].name+'版语音文本，这句先不出声（不拿'+LANGS[tLang].name+'硬读），下一轮会自动要求它补'); }
+return null; }
 const text=String((useAlt?altText:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
 if (!text) return null;
+// 合成语言按文本实际文字系统走：AI 万一没切过来，提示参数也跟着文本走，不会错配出怪腔
+const synthLang=detectLang(text)||vLang;
 const key=cleanApiKey(prefs.ttsKey)||cfg.key;
 try{
 let audioUrl=null;
@@ -1527,7 +1549,7 @@ if (prefs.ttsProvider==='openai'){
 const base=(prefs.ttsBase&&prefs.ttsBase.includes('dashscope'))?cfg.base:(prefs.ttsBase||cfg.base);
 const model=(prefs.ttsModel&&!prefs.ttsModel.startsWith('cosyvoice'))?prefs.ttsModel:'tts-1';
 const voice=prefs.voices[ch.id]||style.openai;
-window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text};
+window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
 const resp=await fetch(window.__ttsLast.url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify({model,voice,input:text})});
@@ -1557,8 +1579,8 @@ const url=base+'/api/v1/services/aigc/multimodal-generation/generation';
 const body={model:ttsModel,input:{text,
 voice_setting:{voice_id:voice,speed:style.rate,vol:1,pitch:Math.round((style.pitch-1)*10)},
 audio_setting:{sample_rate:32000,bitrate:128000,format:'mp3',channel:1},
-language_boost:LANGS[vLang].boost,output_format:'url'}};
-window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text};
+language_boost:LANGS[synthLang].boost,output_format:'url'}};
+window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
 const resp=await fetch(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
@@ -1576,8 +1598,8 @@ audioUrl=/^https?:\/\//.test(audio)?audio:URL.createObjectURL(new Blob(
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
 input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
-instruction:style.instruction+(vLang!=='zh'?'，用自然的'+LANGS[vLang].name+'语调朗读':''),language_hints:[LANGS[vLang].hint]}};
-window.__ttsLast={provider:'bailian',url,model:body.model,voice,text};
+instruction:style.instruction+(synthLang!=='zh'?'，用自然的'+LANGS[synthLang].name+'语调朗读':''),language_hints:[LANGS[synthLang].hint]}};
+window.__ttsLast={provider:'bailian',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
 const resp=await fetch(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
@@ -1603,8 +1625,14 @@ return null;
 const ttsCache=new WeakMap();
 function ttsPromise(line){
 if (!line || line.who==='narrate') return Promise.resolve(null);
-let p=ttsCache.get(line);
-if (!p){ p=fetchTtsUrl(line).catch(()=>null); ttsCache.set(line,p); }
+reloadPrefs();
+// 缓存键带语言签名：中途改显示/语音语言后，同一句台词也要按新语言重新合成，不吃旧语言缓存
+const sig=[langOf(prefs.textLang),langOf(prefs.voiceLang),prefs.ttsProvider,prefs.ttsModel,
+(prefs.voices||{})[line.who]||'',line.text||'',line.tts||''].join('|');
+const hit=ttsCache.get(line);
+if (hit && hit.sig===sig) return hit.p;
+const p=fetchTtsUrl(line).catch(()=>null);
+ttsCache.set(line,{sig,p});
 return p;
 }
 function prefetchVoice(lines){ (lines||[]).slice(0,2).forEach(l=>{ reloadPrefs(); if (prefs.voiceOn) ttsPromise(l); }); }
@@ -1782,7 +1810,9 @@ function systemPrompt(id){
 const ch=CHARACTERS.find(c=>c.id===id);
 const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
 reloadPrefs(); const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
-return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
+return `${langDirective()}
+
+你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
 放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
 
@@ -1796,23 +1826,46 @@ ${ch.persona}
 - 每句角色台词必须额外带 "tts" 字段：同一句台词的自然${LANGS[vLang].name}版（语音合成用，保留语气词和性格），text 仍是${LANGS[tLang].name}；旁白可以不带 tts。`:''}
 - options 给玩家 2-4 个回应选项，短句，口语化，带一点 galgame 的心动/搞笑感，不要全是正经话。
 - affection 是本回合好感增量，整数 -3 到 +5：聊得投机、被夸、被关心就加；无聊、冒犯、踩雷就减；平常 0 或 +1。
-- 台词自然口语，像真人聊天，别写小说腔，别重复玩家的话。`;
+- 台词自然口语，像真人聊天，别写小说腔，别重复玩家的话。
+${langDirective()}`;
 }
 function parseTurnJSON(raw){
+reloadPrefs();
+const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
 let s=String(raw||'').replace(/```(?:json)?/gi,'').trim();
 const a=s.indexOf('{'), b=s.lastIndexOf('}');
 if (a<0||b<=a) throw new Error('no json');
 const obj=JSON.parse(s.slice(a,b+1));
 if (!Array.isArray(obj.lines)||!obj.lines.length) throw new Error('no lines');
-obj.lines=obj.lines.filter(l=>l&&l.text).map(l=>({
-who:['znyx','cyjg','ljy','ctrx','narrate'].includes(l.who)?l.who:'narrate',
-text:String(l.text), ja:l.ja?String(l.ja):'', tts:l.tts?String(l.tts):(l.ja?String(l.ja):''), expr:EXPRS.includes(l.expr)?l.expr:'nrm'}));
+obj.lines=obj.lines.filter(l=>l&&l.text).map(l=>{
+let text=String(l.text);
+// 旧 ja 字段只在语音语言=日语时才当 tts 用；语音改英/韩后还认 ja，就会把日语文本喂给英/韩合成出怪音
+let tts=l.tts?String(l.tts):(vLang==='ja'&&l.ja?String(l.ja):'');
+// text/tts 写反是切语言后最常见的翻车：text 像语音语言、tts 像显示语言时直接对调回来
+if (needAlt && tts && !langMatches(text,tLang) && langMatches(text,vLang)
+&& langMatches(tts,tLang) && !langMatches(tts,vLang)){ const tmp=text; text=tts; tts=tmp; }
+return { who:['znyx','cyjg','ljy','ctrx','narrate'].includes(l.who)?l.who:'narrate',
+text, ja:l.ja?String(l.ja):'', tts, expr:EXPRS.includes(l.expr)?l.expr:'nrm' };
+});
 obj.options=Array.isArray(obj.options)?obj.options.filter(o=>typeof o==='string'&&o.trim()).slice(0,4):[];
-if (!obj.options.length) obj.options=['嗯，然后呢？','哈哈，真的假的','我先走啦，改天聊'];
+if (!obj.options.length) obj.options=FALLBACK_OPTIONS[tLang].slice();
 obj.affection=(obj.affection&&typeof obj.affection==='object')?obj.affection:{};
 return obj;
 }
-async function askAI(id, playerText, jaRetried){
+/* 校验 AI 返回语言是否真的切过来了；有问题返回纠正说明，askAI 自动重问一轮 */
+function validateTurnLang(turn){
+reloadPrefs();
+const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
+const probs=[];
+if (turn.lines.some(l=>!langMatches(l.text,tLang)))
+probs.push('lines 的 text/旁白没有全部用'+LANGS[tLang].name+'写');
+if (turn.options.some(o=>!langMatches(o,tLang)))
+probs.push('options 没有全部用'+LANGS[tLang].name+'写');
+if (needAlt && turn.lines.some(l=>l.who!=='narrate' && (!l.tts || !langMatches(l.tts,vLang))))
+probs.push('有角色台词缺 tts，或 tts 不是'+LANGS[vLang].name);
+return probs;
+}
+async function askAI(id, playerText){
 if (busy) return;
 busy=true;
 optsBox.style.display='none';
@@ -1829,25 +1882,38 @@ const stopThink=()=>clearInterval(thinkTimer);
 const hist=histories[id];
 hist.push({role:'user',content:playerText});
 try{
+// 最多两轮：第一轮语言校验不过（没切过来/tts 缺失或语言不对）就带纠正说明重问一轮，
+// 不再递归调用 askAI（旧写法会重复 push 玩家话、busy 提前放开导致并发）
+let correction='';
+for (let attempt=0; attempt<2; attempt++){
+reloadPrefs();
+const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
 const resp=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{
 method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
-body:JSON.stringify({model:cfg.model, temperature:.85, max_tokens:700,
-messages:[{role:'system',content:systemPrompt(id)},...hist.slice(-14)]})
+body:JSON.stringify({model:cfg.model, temperature:.85,
+// 双语回合 text+tts 双份文本，700 token 容易截断 JSON 导致「改语言就失败」，放宽
+max_tokens:(needAlt||tLang!=='zh')?1400:900,
+// 末尾再压一条语言指令：历史里旧语言台词权重很高，只放开头压不住中途切语言
+messages:[{role:'system',content:systemPrompt(id)},...hist.slice(-14),
+{role:'system',content:langDirective()+(correction?'\n【纠正】你上一版回复的问题：'+correction+'。请按上面的语言设置重新回复这一轮，只输出 JSON。':'')}]})
 });
 if(!resp.ok) throw new Error('HTTP '+resp.status);
 const data=await resp.json();
 const raw=data.choices?.[0]?.message?.content||'';
 const turn=parseTurnJSON(raw);
-reloadPrefs();
-if (langOf(prefs.voiceLang)!==langOf(prefs.textLang) && !jaRetried
-&& turn.lines.some(l=>l.who!=='narrate' && !l.tts)){
-stopThink(); busy=false;
-return askAI(id, playerText+'\n（系统提醒：上一回合你漏了 tts 字段。本回合每句角色台词必须带 tts 语音语言版译文，重新回复）', true);
+const probs=validateTurnLang(turn);
+if (probs.length && attempt===0){ correction=probs.join('；'); continue; }
+if (probs.length){ // 第二轮还不合格：剔除不合格 tts（这句不出声，不硬读怪腔），选项不合格换成本地化兜底
+for (const l of turn.lines) if (l.tts && !langMatches(l.tts,vLang)) l.tts='';
+if (turn.options.some(o=>!langMatches(o,tLang))) turn.options=FALLBACK_OPTIONS[tLang].slice();
+console.warn('[lang] 校验仍未通过:',probs.join('；'));
 }
 hist.push({role:'assistant',content:raw});
 stopThink();
 if (talkingTo===id) playTurn(id,turn);
+break;
+}
 }catch(err){
 hist.pop();
 stopThink();
@@ -1881,6 +1947,7 @@ document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns()
 document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); applyEyeHeight(genderSel); };
 function openSettings(required){
 unlockPointer();
+reloadPrefs(); // 表单现读最新保存值，语言等字段不吃内存旧缓存
 settingsRequired=!!required;
 document.getElementById('cfgPlayerName').value=profileSet?profile.name:'';
 genderSel=profile.gender; syncGenderBtns();
@@ -2730,4 +2797,5 @@ get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
 get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;},
-get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;}};
+get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;},
+askAI, parseTurnJSON, validateTurnLang, langMatches, detectLang, histories};
