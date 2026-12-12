@@ -1091,19 +1091,56 @@ const a=(SFX[name]||(SFX[name]=new Audio('assets/audio/'+name+'.mp3'))).cloneNod
 a.volume=Math.min(1,prefs.sfxVol*vol); a.playbackRate=rate; a.play().catch(()=>{});
 }catch(e){}
 }
-let birdsAudio=null, ambientTimer=null;
-function startAmbient(){
-if (birdsAudio) return;
-birdsAudio=new Audio('assets/audio/birds.mp3'); birdsAudio.loop=true;
-birdsAudio.volume=prefs.sfxOn?prefs.sfxVol*0.32:0;
-birdsAudio.play().catch(()=>{});
-const animal=()=>{ // 猫叫/狗叫随机远处传来，别太频繁（45~120秒一次）
+let birdsAudio=null, ambientTimer=null, ambientCtx=null, ambientGain=null, ambientBuf=null, ambientOn=false;
+const AMBIENT_XFADE=2.5; // 环境音循环交叉淡化秒数:MP3原生loop在接缝处有编码间隙+电平跳变,会突然断一下
+function ambientTargetVol(){ return prefs.sfxOn?prefs.sfxVol*0.32:0; }
+function syncAmbientVol(){ // 音量平滑渐变,不硬跳
+const v=ambientTargetVol();
+if (ambientGain&&ambientCtx){ const t=ambientCtx.currentTime;
+ambientGain.gain.cancelScheduledValues(t);
+ambientGain.gain.setValueAtTime(ambientGain.gain.value,t);
+ambientGain.gain.linearRampToValueAtTime(v,t+0.4); }
+else if (birdsAudio) birdsAudio.volume=v;
+}
+function playAmbientSegment(when,first){ // 双源交叠:新一段提前XFADE秒淡入,旧一段同时淡出,接缝无断点
+if (!ambientCtx||!ambientBuf||!ambientGain) return;
+const dur=ambientBuf.duration, now=ambientCtx.currentTime;
+when=Math.max(when,now+0.05);
+const fade=first?1.2:Math.min(AMBIENT_XFADE,Math.max(0.3,dur/3));
+const src=ambientCtx.createBufferSource(); src.buffer=ambientBuf;
+const g=ambientCtx.createGain();
+g.gain.setValueAtTime(0,when);
+g.gain.linearRampToValueAtTime(1,when+fade);
+g.gain.setValueAtTime(1,Math.max(when+fade,when+dur-AMBIENT_XFADE));
+g.gain.linearRampToValueAtTime(0,when+dur);
+src.connect(g).connect(ambientGain);
+src.start(when); src.stop(when+dur+0.1);
+const nextWhen=when+dur-AMBIENT_XFADE;
+setTimeout(()=>playAmbientSegment(nextWhen,false),Math.max(0,(nextWhen-ambientCtx.currentTime-1)*1000));
+}
+async function startAmbient(){
+if (ambientOn) return; ambientOn=true;
+const animal=()=>{ // 猫叫/狗叫随机远处传来，别太频繁（45~120秒一次）,与环境音独立声道不打断它
 if (started && prefs.sfxOn) playSfx(Math.random()<0.5?'cat':'dog',0.18+Math.random()*0.3,0.92+Math.random()*0.16);
 ambientTimer=setTimeout(animal,45000+Math.random()*75000);
 };
 ambientTimer=setTimeout(animal,30000+Math.random()*30000);
+try{ // WebAudio解码后双源crossfade无缝循环;对话/语音/音效走各自声道,永不暂停或压低环境音
+ambientCtx=bellCtx||new (window.AudioContext||window.webkitAudioContext)(); bellCtx=ambientCtx;
+if (ambientCtx.state==='suspended') await ambientCtx.resume();
+ambientGain=ambientCtx.createGain(); ambientGain.gain.value=0;
+ambientGain.connect(ambientCtx.destination);
+const resp=await fetch('assets/audio/birds.mp3');
+ambientBuf=await ambientCtx.decodeAudioData(await resp.arrayBuffer());
+playAmbientSegment(ambientCtx.currentTime+0.05,true);
+syncAmbientVol(); // 从0平滑淡入到目标音量
+document.addEventListener('pointerdown',()=>{ if (ambientCtx&&ambientCtx.state==='suspended') ambientCtx.resume(); });
+}catch(e){ // 兜底:解码失败才退回HTMLAudio原生循环
+birdsAudio=new Audio('assets/audio/birds.mp3'); birdsAudio.loop=true;
+birdsAudio.volume=ambientTargetVol();
+birdsAudio.play().catch(()=>{});
 }
-function syncAmbientVol(){ if (birdsAudio) birdsAudio.volume=prefs.sfxOn?prefs.sfxVol*0.32:0; }
+}
 document.addEventListener('click',e=>{ if (e.target.closest&&e.target.closest('button')) playSfx('click',0.7); });
 const keys = {};
 addEventListener('keydown',e=>{
