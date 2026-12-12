@@ -13,6 +13,8 @@ persona:'张宁远（性转女版），高二(4)班，编程高手，懂 AI，�
 persona:'常一江（性转女版），高二(4)班体委，玩家（转校生）的同桌，年级睡神。傲娇嘴硬爱呛人但仗义，谁有难处她第一个到；怕苦爱吃甜，被夸耳尖发红；口癖「……无语」「别问，问就是祖传」。家里开豆浆铺，凌晨四点帮爷爷磨豆浆，每天只喝一杯冰豆浆。紫发长发、淡紫卫衣。'},
 { id:'ljy', name:'李佳瑜', height:1.70, color:'#ff8fb5', pos:[-5.3,9.5], remotePrefix:'spr_ljy_sch_', model:'assets/models/ljy.glb',
 persona:'李佳瑜，高二(4)班班长，自称「本班情报中心，有事问我，没事也问我」。活泼八卦嗓门大，消息灵通，热心肠爱撮合别人；有点水仙又有点容貌焦虑；语速快感叹号多，口癖「66」「别这么说」。栗色长发、紫色蝴蝶结发带、细框眼镜。'},
+{ id:'ctrx', name:'陈天睿', height:1.38, color:'#ff5c5c', pos:[5.3,-12], remotePrefix:'spr_ctrx_sch_', model:'assets/models/ctrx.glb',
+persona:'陈天睿（性转女版），高二(4)班，戏剧社导演。个子娇小像小女孩，气场却极强，排起戏来是说一不二的暴君导演；命令式短句、感叹号多，自称「导演」，口头禅「不许拒绝！我是导演，你们的拒绝一律驳回！」；被叫「豆丁」或被当小孩子会当场炸毛。黑色卷曲短发、大一号红色贝雷帽、白色 X 发夹、红色短斗篷、深紫大蝴蝶结领结。'},
 ];
 const EXPRS = ['nrm','hap','shy','sur','ann','irr','dis','cry'];
 function spriteUrl(ch, expr){
@@ -21,8 +23,8 @@ return REMOTE_BASE + ch.remotePrefix + expr + '.webp';
 }
 
 /* ================= 状态 ================= */
-const aff = Object.assign({znyx:10, cyjg:15, ljy:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
-const histories = { znyx:[], cyjg:[], ljy:[]}; // 每人对话上下文（AI 模式）
+const aff = Object.assign({znyx:10, cyjg:15, ljy:10, ctrx:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
+const histories = { znyx:[], cyjg:[], ljy:[], ctrx:[]}; // 每人对话上下文（AI 模式）
 let cfg = Object.assign({base:'https://api.deepseek.com/v1', key:'', model:'deepseek-chat'},
 JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
 // 玩家档案：名字+性别（原版开局命名选性别），没填过 profileSet=false，进游戏前先补
@@ -32,25 +34,29 @@ JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, voiceOn:true, voiceLang:'zh', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
-voices:{znyx:'',cyjg:'',ljy:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
-prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:''}, prefs.voices||{});
+voices:{znyx:'',cyjg:'',ljy:'',ctrx:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
+prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''}, prefs.voices||{});
+const LANGS={zh:{name:'中文',hint:'zh',boost:'Chinese'},ja:{name:'日语',hint:'ja',boost:'Japanese'},
+en:{name:'英语',hint:'en',boost:'English'},ko:{name:'韩语',hint:'ko',boost:'Korean'}};
+function langOf(c){ return LANGS[c]?c:'zh'; }
 function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
 // 对话朗读/请求前现读最新保存的语音配置，设置改完立即生效，不吃旧缓存
 function reloadPrefs(){ try{ const saved=JSON.parse(localStorage.getItem('xyl3d_prefs')||'null');
-if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:''},saved.voices||{}); } }catch(e){} }
+if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''},saved.voices||{}); } }catch(e){} }
 // 把设置表单里的语音字段同步进 prefs 并保存（改动即生效，不用等点保存）
 function syncVoicePrefsFromForm(){
 const g=id=>document.getElementById(id);
 if (!g('cfgVoiceLang')) return;
 prefs.voiceOn=g('cfgVoiceOn').value==='on';
 prefs.ttsProvider=g('cfgTtsProvider').value;
-prefs.voiceLang=g('cfgVoiceLang').value;
+prefs.voiceLang=langOf(g('cfgVoiceLang').value);
+if (g('cfgTextLang')) prefs.textLang=langOf(g('cfgTextLang').value);
 prefs.ttsBase=g('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
 prefs.ttsKey=cleanApiKey(g('cfgTtsKey').value);
 prefs.ttsModel=g('cfgTtsModel').value.trim()||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
-prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim() };
+prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim(), ctrx:g('cfgVoiceCtrx').value.trim() };
 voiceWarned={}; savePrefs();
 }
 // 自动存档恢复：对话上下文 / 剧情记录 / 位置视角
@@ -312,6 +318,53 @@ return pts;
 }
 const rainPts=makePrecip(1600,0.04,0xa9c6ff,0.5);
 const snowPts=makePrecip(1000,0.09,0xffffff,0.9);
+// 豆浆铺蒸汽：桌上碗/摊位位置白色软粒子上升消散（Sprite 逐个调透明度/大小）
+const steamTex=canvasTex(128,128,(g)=>{
+const gr=g.createRadialGradient(64,64,4,64,64,62);
+gr.addColorStop(0,'rgba(255,255,255,.85)'); gr.addColorStop(.55,'rgba(255,255,255,.35)');
+gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128);
+});
+const steamSprites=[];
+{
+const spots=[[6.65,1.02,-4.6],[6.65,1.02,1.8],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
+for (let i=0;i<42;i++){
+const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0,depthWrite:false}));
+const base=spots[i%spots.length];
+sp.userData={base,phase:Math.random(),speed:0.14+Math.random()*0.12,
+  drift:(Math.random()-.5)*0.35,sway:Math.random()*Math.PI*2};
+scene.add(sp); steamSprites.push(sp);
+}
+}
+// 樱花飘落：行道树一带粉色花瓣 Points 缓落横飘
+const sakuraSpeed=new Float32Array(360).map(()=>0.35+Math.random()*0.5);
+const sakuraPts=(()=>{
+const count=360,pos=new Float32Array(count*3);
+for (let i=0;i<count;i++){ const side=Math.random()<0.5?-1:1;
+pos[i*3]=side*(3.5+Math.random()*4.5); pos[i*3+1]=Math.random()*7; pos[i*3+2]=(Math.random()-.5)*80; }
+const geo=new THREE.BufferGeometry();
+geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const pts=new THREE.Points(geo,new THREE.PointsMaterial({size:0.16,map:steamTex,color:0xff9ec4,transparent:true,opacity:0.9,depthWrite:false}));
+pts.frustumCulled=false; scene.add(pts); return pts;
+})();
+function updateParticles(dt,t){
+// 蒸汽：每颗按相位循环上升、变大、淡出，带横向飘移
+for (const sp of steamSprites){
+const u=sp.userData; u.phase=(u.phase+dt*u.speed)%1;
+const k=u.phase;
+sp.position.set(u.base[0]+u.drift*k+Math.sin(t*1.7+u.sway)*0.08*k,
+  u.base[1]+k*1.5, u.base[2]+Math.cos(t*1.3+u.sway)*0.08*k);
+const sc=0.24+k*0.72; sp.scale.set(sc,sc,1);
+sp.material.opacity=Math.sin(k*Math.PI)*0.3;
+}
+// 樱花：缓落+左右摇摆，落到地面回树冠高度（雨雪天藏起，免得和降水打架）
+sakuraPts.visible=prefs.weather==='clear';
+if (sakuraPts.visible){
+const a=sakuraPts.geometry.attributes.position;
+for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*sakuraSpeed[i]; if(y<0.15){y=6.5+Math.random()*1.5;sakuraSpeed[i]=0.35+Math.random()*0.5;}
+a.setY(i,y); a.setX(i,a.getX(i)+Math.sin(t*(1.1+(i%7)*0.23)+i*1.7)*dt*(0.25+(i%5)*0.12)); }
+a.needsUpdate=true;
+}
+}
 const charObjs = {}; // 提前声明：applyEnv 首次调用时就要遍历（此时为空，人物建好后填充）
 // 模型提亮：立绘是无光照材质（MeshBasicMaterial）永远全亮，模型是标准材质，
 // 黄昏太阳在背后时正面只吃半球光，看着比立绘暗一截。修法三件套：
@@ -376,6 +429,8 @@ const lampAmt=Math.min(1,p.lamp+(wet?0.25:0));
 for (const b of lampBulbs) b.material.color.setHex(lampAmt>0.05?0xffe2ae:0x9a94a8);
 for (const g of lampGlows){ g.material.opacity=lampAmt*0.95; const s=1.2+lampAmt*1.5; g.scale.set(s,s,1); }
 for (const pl of lampLights) pl.intensity=lampAmt*26;
+if (window.__vendingGlow){ window.__vendingGlow.material.opacity=lampAmt*0.5;
+window.__vendingLight.intensity=lampAmt*9; }
 rainPts.visible=prefs.weather==='rain';
 snowPts.visible=prefs.weather==='snow';
 }
@@ -383,14 +438,14 @@ applyEnv();
 function updatePrecip(dt,t){
 if (rainPts.visible){
 const a=rainPts.geometry.attributes.position;
-for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*10.5; if(y<0)y=15;
+for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*(8.5+(i%9)); if(y<0)y=13+Math.random()*4;
 a.setY(i,y); a.setX(i,a.getX(i)+dt*1.1>10?-10:a.getX(i)+dt*1.1); }
 a.needsUpdate=true;
 }
 if (snowPts.visible){
 const a=snowPts.geometry.attributes.position;
-for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*1.25; if(y<0)y=15;
-a.setY(i,y); a.setX(i,a.getX(i)+Math.sin(t*1.3+i)*dt*0.35); }
+for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*(0.9+(i%7)*0.14); if(y<0)y=13+Math.random()*4;
+a.setY(i,y); a.setX(i,a.getX(i)+Math.sin(t*(0.9+(i%5)*0.3)+i)*dt*(0.2+(i%4)*0.12)); }
 a.needsUpdate=true;
 }
 }
@@ -429,7 +484,10 @@ document.body.appendChild(plate);
 const bubble=document.createElement('div');
 bubble.className='emobubble';
 document.body.appendChild(bubble);
-charObjs[ch.id] = { ch, group, plane, mat, plate, bubble, blobShadow:shadow, expr:'nrm', emoExpr:'nrm', texCache:{}, baseY:plane.position.y};
+const facePlane=new THREE.Mesh(new THREE.PlaneGeometry(ch.height*0.195,ch.height*0.146),
+new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide}));
+facePlane.visible=false; facePlane.renderOrder=3; group.add(facePlane);
+charObjs[ch.id] = { ch, group, plane, mat, plate, bubble, facePlane, blobShadow:shadow, expr:'nrm', emoExpr:'nrm', texCache:{}, baseY:plane.position.y};
 setExpr(ch.id,'nrm');
 }
 function setExpr(id, expr){
@@ -437,9 +495,14 @@ const o = charObjs[id]; if(!o ||!EXPRS.includes(expr)) return;
 o.expr = expr; o.emoExpr = expr;
 // 模型模式表情三件套：情绪姿态（tick 里叠骨骼）+ 头顶气泡 + 对话框立绘头像
 if (o.bubble){
+clearTimeout(o.bubbleTimer);
 const sym=(prefs.charMode!=='sprite' && o.model)? EMO_BUBBLE[expr] : null;
 if (sym && talkingTo===id){ o.bubble.textContent=sym;
-o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on'); }
+o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on');
+// 气泡按时消失：惊讶短暂显示后清（姿势一并收回），其余表情几秒后清；换句/对话结束也会清
+o.bubbleUntil=performance.now()+(EMO_BUBBLE_MS[expr]||3200); // tick 里按截止时间摘，帧驱动不靠定时器
+o.bubbleExpr=expr;
+}
 else o.bubble.classList.remove('on');
 }
 if (talkingTo===id) updateDlgAvatar(o.ch, expr);
@@ -462,14 +525,74 @@ const dlgAvatarImg=dlgAvatarEl.querySelector('img');
 function updateDlgAvatar(ch, expr){
 const o=ch&&charObjs[ch.id];
 if (!ch || !o || !o.model || prefs.charMode==='sprite'){ dlgAvatarEl.style.display='none'; return; }
-dlgAvatarEl.className = SPRITE_MODE==='remote'? 'remote':'';
+dlgAvatarEl.className = (SPRITE_MODE==='remote'||ch.id==='ctrx')? 'remote':''; // ctrx头像是旧半身图，缩放档同remote免裁脸
 const url=spriteUrl(ch, EXPRS.includes(expr)?expr:'nrm');
 if (dlgAvatarImg.dataset.url!==url){ dlgAvatarImg.dataset.url=url; dlgAvatarImg.src=url;
 dlgAvatarEl.classList.remove('pop'); void dlgAvatarEl.offsetWidth; dlgAvatarEl.classList.add('pop'); }
 dlgAvatarEl.style.display='block';
 }
+/* 模型面部表情：四人 GLB 都没有 morph targets/shape keys，
+   用 Canvas 画的眼眉嘴表情面片贴在脸前，随模型朝向+头部看向一起动；
+   肤色小贴片盖住原眼嘴，动漫线条读作表情。平常表情不显示。 */
+const FACE_TEX={};
+function faceTex(expr){
+if (FACE_TEX[expr]) return FACE_TEX[expr];
+const tex=canvasTex(256,192,(g)=>{
+g.clearRect(0,0,256,192);
+const skin='rgba(255,228,205,.9)';
+const line='#3a2430'; g.lineCap='round'; g.lineJoin='round';
+// 眼部/嘴部肤色贴片（盖原五官）
+g.fillStyle=skin;
+g.beginPath(); g.ellipse(128,82,70,35,0,0,Math.PI*2); g.fill();
+g.beginPath(); g.ellipse(128,140,27,19,0,0,Math.PI*2); g.fill();
+const eye=(x,y,rx,ry)=>{ g.fillStyle='#fff'; g.beginPath(); g.ellipse(x,y,rx,ry,0,0,Math.PI*2); g.fill();
+  g.strokeStyle=line; g.lineWidth=5; g.stroke(); };
+const pupil=(x,y,r)=>{ g.fillStyle='#4a2c50'; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+  g.fillStyle='#fff'; g.beginPath(); g.arc(x-r*.35,y-r*.35,r*.32,0,Math.PI*2); g.fill(); };
+const arc=(x,y,r,a0,a1,w)=>{ g.strokeStyle=line; g.lineWidth=w||6; g.beginPath(); g.arc(x,y,r,a0,a1); g.stroke(); };
+const brow=(x1,y1,x2,y2)=>{ g.strokeStyle=line; g.lineWidth=6; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); };
+const blush=(a)=>{ g.fillStyle=`rgba(255,130,160,${a})`;
+  for(const x of [52,204]){ g.beginPath(); g.ellipse(x,118,26,12,0,0,Math.PI*2); g.fill(); } };
+const mouthSmile=(open)=>{ if(open){ g.fillStyle='#8a3b4a'; g.beginPath();
+    g.ellipse(128,146,17,13,0,0,Math.PI); g.fill(); g.strokeStyle=line; g.lineWidth=4; g.stroke(); }
+  else arc(128,138,16,0.15*Math.PI,0.85*Math.PI,5); };
+if (expr==='hap'){ arc(82,88,20,Math.PI*1.08,Math.PI*1.92,7); arc(174,88,20,Math.PI*1.08,Math.PI*1.92,7);
+  brow(62,52,100,46); brow(156,46,194,52); mouthSmile(true); blush(.5); }
+else if (expr==='shy'){ arc(82,84,19,Math.PI*0.08,Math.PI*0.92,6); arc(174,84,19,Math.PI*0.08,Math.PI*0.92,6);
+  brow(64,58,98,50); brow(158,50,192,58); arc(128,150,9,Math.PI*1.15,Math.PI*1.85,5); blush(.85); }
+else if (expr==='sur'){ eye(82,82,21,26); eye(174,82,21,26); pupil(82,84,8); pupil(174,84,8);
+  brow(60,42,102,38); brow(154,38,196,42);
+  g.strokeStyle=line; g.lineWidth=5; g.beginPath(); g.ellipse(128,146,11,14,0,0,Math.PI*2); g.stroke(); blush(.3); }
+else if (expr==='ann'){ brow(60,48,104,68); brow(196,48,152,68);
+  arc(82,90,18,Math.PI*1.05,Math.PI*1.75,7); arc(174,90,18,Math.PI*1.25,Math.PI*1.95,7);
+  arc(128,156,15,Math.PI*1.18,Math.PI*1.82,6); blush(.45);
+  g.strokeStyle='#e04050'; g.lineWidth=7;
+  for(const [x,y] of [[216,34],[232,22],[206,52]]){ g.beginPath(); g.moveTo(x-10,y); g.lineTo(x+10,y); g.stroke();
+    g.beginPath(); g.moveTo(x,y-10); g.lineTo(x,y+10); g.stroke(); } }
+else if (expr==='irr'){ eye(82,86,20,13); eye(174,86,20,13); pupil(88,88,7); pupil(180,88,7);
+  brow(62,56,102,62); brow(154,62,194,56);
+  g.strokeStyle=line; g.lineWidth=5; g.beginPath(); g.moveTo(112,148); g.lineTo(144,144); g.stroke();
+  g.fillStyle='rgba(120,190,255,.9)'; g.beginPath(); g.ellipse(222,66,9,14,0.3,0,Math.PI*2); g.fill(); }
+else if (expr==='dis'){ eye(82,84,20,15); eye(174,84,20,15); pupil(68,86,7); pupil(160,86,7);
+  brow(62,54,102,60); brow(154,60,194,54);
+  g.strokeStyle=line; g.lineWidth=5; g.beginPath(); g.moveTo(110,150); g.lineTo(146,142); g.stroke(); }
+else if (expr==='cry'){ arc(82,80,19,Math.PI*0.1,Math.PI*0.9,7); arc(174,80,19,Math.PI*0.1,Math.PI*0.9,7);
+  brow(62,52,100,62); brow(156,62,194,52);
+  g.strokeStyle=line; g.lineWidth=5; g.beginPath();
+  for(let i=0;i<=4;i++){ const x=108+i*10,y=148+(i%2?6:-2); i?g.lineTo(x,y):g.moveTo(x,y); } g.stroke();
+  g.fillStyle='rgba(110,185,255,.85)';
+  for(const x of [66,190]){ g.beginPath(); g.ellipse(x,118,11,30,0,0,Math.PI*2); g.fill(); }
+  blush(.5); }
+});
+FACE_TEX[expr]=tex; return tex;
+}
 function preloadAvatar(ch){ for (const e of EXPRS){ const i=new Image(); i.src=spriteUrl(ch,e); } }
 applyEnv(); // 人物已建好，按存档时段刷接触影/提亮（首次调用时 charObjs 还空）
+/* 喂香肠：肉粉色胶囊（圆柱两头半圆）递到嘴边，嚼几下再收回 */
+const sausage=new THREE.Mesh(new THREE.CapsuleGeometry(0.035,0.16,6,14),
+new THREE.MeshStandardMaterial({color:0xe58a7a,roughness:0.55}));
+sausage.castShadow=true; sausage.visible=false; scene.add(sausage);
+let feedState=null; // {id,t0}
 /* ================= 3D 模型角色（有 model 的角色用真模型，立绘作加载前/失败兜底） ================= */
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -528,6 +651,16 @@ cyjg:{
  dis:{raiseL:7,outL:-3,bendL:20,yawL:4},                              // 左手插兜，右手摆手
  cry:{raiseL:10,outL:-5,bendL:16,yawL:6,raiseR:42,outR:2,bendR:126,yawR:13}, // 右臂抹泪
 },
+ctrx:{
+ hap:{headP:2,spineP:3,bounce:1.6}, // 开心：原地小跳（导演拍板通过），双手合胸前倾照通用
+ shy:{headP:24,headY:12,spineP:11,sway:1.4}, // 害羞：低头捏裙摆，晃得更明显
+ ann:{headP:6,headY:0,headR:0,spineP:10,raiseL:-9,outL:31,bendL:64,yawL:7, // 左手叉腰
+      raiseR:52,outR:8,bendR:18,yawR:0,tap:1}, // 右手叉腰指人+脚尖点地（导演训话）
+ irr:{headP:4,headY:-13,headR:9,raiseL:-9,outL:31,bendL:64,yawL:7, // 左手叉腰
+      raiseR:44,outR:16,bendR:30,yawR:0,wave:1}, // 右手不耐烦摆手赶人
+ dis:{headP:-9,headY:-15,headR:7,raiseL:-9,outL:31,bendL:64,yawL:7}, // 叉腰抬下巴斜睥，右手摆手照通用
+ cry:{headP:27,spineP:12,shake:1.3}, // 哭：低头攥裙摆，肩抖更明显
+},
 ljy:{
  irr:{headP:11}, // 扶额叹气，头更低
  dis:{headP:-2,headY:-11,headR:8,raiseL:28,outL:-12,bendL:98,yawL:38, // 左臂抱臂
@@ -547,6 +680,7 @@ return p;
 }
 // 头顶情绪气泡符号（照立绘自带符号：开心星星/惊讶感叹号/生气怒气/烦躁叹气云/哭泪滴）
 const EMO_BUBBLE={hap:'✨',shy:'💗',sur:'❗',ann:'💢',irr:'💨',dis:'✋',cry:'💧'};
+const EMO_BUBBLE_MS={sur:1600,hap:2600,shy:3200,ann:3200,irr:3200,dis:3200,cry:3600}; // 气泡显示时长(ms)
 function applyCharMode(){
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
@@ -666,7 +800,7 @@ applyCharMode();
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[6.65,-1.4],[6.65,2.4]]; // 溜达选点避让
+const PROP_OBSTACLES=[[6.65,-4.6],[6.65,1.8],[6.85,-8.5]]; // 溜达选点避让
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
@@ -693,6 +827,10 @@ const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vect
 const sc=targetH/Math.max(size.y,0.001);
 for (const [x,z,ry] of spots){
 const m=proto.clone(true);
+// 接触影贴地（真实投影之外保贴地感）
+const blob=new THREE.Mesh(new THREE.CircleGeometry(Math.max(size.x,size.z)*sc*0.62,24),
+new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
+blob.rotation.x=-Math.PI/2; blob.position.set(x,0.155,z); scene.add(blob);
 m.scale.setScalar(sc);
 m.position.set(x-center.x*sc,0.14-box.min.y*sc,z-center.z*sc);
 m.rotation.y=ry||0;
@@ -702,16 +840,81 @@ window.__propsReady=(window.__propsReady||0)+1;
 },undefined,err=>console.warn('道具模型加载失败',url,err));
 }
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
-loadProp('assets/models/table.glb',0.75,[[6.65,-1.4,0.3],[6.65,2.4,-0.2]]);
-loadProp('assets/models/stool.glb',0.45,[
-[6.65,-2.15,0],[6.65,-0.65,2.8],[5.95,-1.4,1.2],
-[6.65,1.65,0.5],[6.65,3.15,3.1],[5.95,2.4,-1.0]]);
+loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-4.6,0.3],[6.65,1.8,-0.2]]);
+loadProp('assets/models/soy-stool.glb',0.45,[
+[6.65,-5.35,0],[6.65,-3.85,2.8],[5.95,-4.6,1.2],
+[6.65,1.05,0.5],[6.65,2.55,3.1],[5.95,1.8,-1.0]]);
+// 售货机摆街边（豆浆铺同侧往南，贴店面朝马路）
+loadProp('assets/models/vending.glb',1.85,[[6.85,-8.5,-Math.PI/2]]);
+// 售货机发光面：夜晚橱窗透光（光晕+点光源，applyEnv 按路灯量调）
+const vendingGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,color:0xbfe3ff,transparent:true,opacity:0,depthWrite:false}));
+vendingGlow.scale.set(2.2,2.6,1); vendingGlow.position.set(6.35,1.15,-8.5); scene.add(vendingGlow);
+const vendingLight=new THREE.PointLight(0xbfe3ff,0,7,1.6);
+vendingLight.position.set(6.1,1.2,-8.5); scene.add(vendingLight);
+window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 
+/* ================= 街道小猫：随机行为（躺/撒娇伸懒腰/坐/走/叫） ================= */
+const cat={group:new THREE.Group(),pos:[5.2,6.5],state:'idle',t:3,target:null,yaw:0,mixer:null,actions:{},cur:null,ready:false};
+cat.group.position.set(cat.pos[0],0.14,cat.pos[1]); scene.add(cat.group);
+{
+const blob=new THREE.Mesh(new THREE.CircleGeometry(0.34,24),
+new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
+blob.rotation.x=-Math.PI/2; blob.position.y=0.015; cat.group.add(blob);
+}
+function catPlay(name){
+if (!cat.actions[name]||cat.cur===name) return;
+const next=cat.actions[name];
+if (cat.cur&&cat.actions[cat.cur]) cat.actions[cat.cur].fadeOut(0.35);
+next.reset().fadeIn(0.35).play(); cat.cur=name;
+}
+gltfLoader.load('assets/models/cat.glb',gltf=>{
+const m=gltf.scene;
+m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(m);
+const size=box.getSize(new THREE.Vector3());
+const sc=0.34/Math.max(size.y,0.001); // 站高约34cm
+m.scale.setScalar(sc);
+m.position.y=-box.min.y*sc;
+cat.group.add(m); cat.model=m;
+cat.mixer=new THREE.AnimationMixer(m);
+for (const clip of gltf.animations) cat.actions[clip.name]=cat.mixer.clipAction(clip);
+cat.ready=true; catPlay('cat_idle');
+window.__catReady=true;
+},undefined,err=>console.warn('猫模型加载失败',err));
+function updateCat(dt){
+if (!cat.ready) return;
+cat.mixer.update(dt);
+cat.t-=dt;
+if (cat.state==='walk'&&cat.target){
+const dx=cat.target[0]-cat.pos[0],dz=cat.target[1]-cat.pos[1],d=Math.hypot(dx,dz);
+if (d<0.2){ cat.state='idle'; cat.t=2+Math.random()*5; catPlay(Math.random()<0.5?'cat_idle':'cat_idle1'); }
+else{
+const want=Math.atan2(dx,dz); let dy=want-cat.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+cat.yaw+=dy*Math.min(1,dt*4);
+const sp=0.55*Math.max(0.3,Math.cos(dy));
+cat.pos[0]+=Math.sin(cat.yaw)*sp*dt; cat.pos[1]+=Math.cos(cat.yaw)*sp*dt;
+}
+} else if (cat.t<=0){
+const roll=Math.random();
+if (roll<0.3){ cat.state='walk';
+cat.target=[(Math.random()<0.5?-1:1)*(4.6+Math.random()*1.8),
+THREE.MathUtils.clamp(cat.pos[1]+(Math.random()*2-1)*14,-30,30)];
+catPlay('Walking'); cat.t=20;
+} else if (roll<0.48){ cat.state='sleep'; catPlay('cat_shuijiao'); cat.t=8+Math.random()*10; }
+else if (roll<0.63){ cat.state='sajiao'; catPlay('cat_sajiao'); cat.t=3+Math.random()*3; }
+else if (roll<0.76){ cat.state='meow'; catPlay('cat_idle1'); cat.t=2+Math.random()*2;
+const dp=Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1]);
+if (started&&dp<18) playSfx('cat',Math.max(0.12,0.85-dp*0.04),0.95+Math.random()*0.12);
+} else { cat.state='idle'; catPlay(Math.random()<0.5?'cat_idle':'cat_idle1'); cat.t=3+Math.random()*7; }
+}
+cat.group.position.set(cat.pos[0],0.14,cat.pos[1]);
+if (cat.model) cat.model.rotation.y=cat.yaw;
+}
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
 const viewMode='first';
-// 眼高：女性 1.52 与约 1.6m 的角色平视，男性 1.66 略高一点、微微俯视；
+// 主角身高：男性 1.72、女性 1.62，眼高按此取（女性眼高略高于常一江眼位、低于李佳瑜，男性俯视众人）；
 // 设置里点性别即热改变眼高，保存后与档案一致（关设置未保存会还原）
-const EYE_H_BY_GENDER={ m:1.66, f:1.52 };
+const EYE_H_BY_GENDER={ m:1.72, f:1.62 };
 let EYE_H=EYE_H_BY_GENDER[profile.gender==='f'?'f':'m'];
 function applyEyeHeight(gender){
 EYE_H=EYE_H_BY_GENDER[gender==='f'?'f':'m'];
@@ -735,6 +938,29 @@ function tryJump(){
 if (!started || !grounded) return;
 grounded=false; jumpVy=4.6;
 }
+/* ---- 环境音效：Kenney CC0 / OpenGameArt CC0·CC-BY，文件在 assets/audio ---- */
+const SFX={};
+function playSfx(name,vol=1,rate=1){
+if (!prefs.sfxOn || !(prefs.sfxVol>0)) return;
+try{
+const a=(SFX[name]||(SFX[name]=new Audio('assets/audio/'+name+'.mp3'))).cloneNode();
+a.volume=Math.min(1,prefs.sfxVol*vol); a.playbackRate=rate; a.play().catch(()=>{});
+}catch(e){}
+}
+let birdsAudio=null, ambientTimer=null;
+function startAmbient(){
+if (birdsAudio) return;
+birdsAudio=new Audio('assets/audio/birds.mp3'); birdsAudio.loop=true;
+birdsAudio.volume=prefs.sfxOn?prefs.sfxVol*0.32:0;
+birdsAudio.play().catch(()=>{});
+const animal=()=>{ // 猫叫/狗叫随机远处传来，别太频繁（45~120秒一次）
+if (started && prefs.sfxOn) playSfx(Math.random()<0.5?'cat':'dog',0.18+Math.random()*0.3,0.92+Math.random()*0.16);
+ambientTimer=setTimeout(animal,45000+Math.random()*75000);
+};
+ambientTimer=setTimeout(animal,30000+Math.random()*30000);
+}
+function syncAmbientVol(){ if (birdsAudio) birdsAudio.volume=prefs.sfxOn?prefs.sfxVol*0.32:0; }
+document.addEventListener('click',e=>{ if (e.target.closest&&e.target.closest('button')) playSfx('click',0.7); });
 const keys = {};
 addEventListener('keydown',e=>{
 if (e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.tagName==='TEXTAREA') return;
@@ -744,6 +970,9 @@ if (e.code==='KeyC' && started && !e.repeat) crouchToggle=!crouchToggle;
 if (e.code==='KeyE' && started &&!talkingTo){
 const near = nearestChar(3.4);
 if (near) openDialog(near);
+else if (Math.hypot(player.pos.x-6.85,player.pos.z+8.5)<2.4){
+playSfx('vending',1); setTimeout(()=>playSfx('land',0.7,0.8),450);
+toast('🥤 售货机哐当一声，掉出一罐饮料');}
 }
 if (e.code==='Escape' && talkingTo) closeDialog();
 });
@@ -913,11 +1142,14 @@ if (d<0.85 && d>0.001){ player.pos.x=ch.pos[0]+dx/d*0.85; player.pos.z=ch.pos[1]
 if (!grounded){
 jumpVy -= 13.5*dt;
 jumpY += jumpVy*dt;
-if (jumpY<=0){ jumpY=0; jumpVy=0; grounded=true; }
+if (jumpY<=0){ jumpY=0; jumpVy=0; grounded=true; playSfx('land',0.8); }
 }
 const gy=groundY(player.pos.x);
 const eyeY=gy + (EYE_H-0.57*crouchAmt) + jumpY;
+const bobPrev=bobT;
 bobT += dt*(moving&&grounded?speed*1.7:0);
+if (moving&&grounded&&started&&Math.floor(bobPrev/Math.PI)!==Math.floor(bobT/Math.PI))
+playSfx(Math.random()<0.5?'step1':'step2',0.5,0.92+Math.random()*0.16);
 const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
 // 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
@@ -965,6 +1197,7 @@ const VOICE_STYLE={
 znyx:{rate:0.92,pitch:0.95,openai:'nova',instruction:'清冷慵懒的少女声，语速偏慢，语气平淡带一点疏离，像没睡醒'},
 cyjg:{rate:1.05,pitch:1.05,openai:'shimmer',instruction:'元气傲娇的少女声，语速稍快，嘴硬但亲近'},
 ljy:{rate:1.12,pitch:1.1,openai:'alloy',instruction:'活泼八卦的少女声，语速快，热情洋溢，感叹号很多'},
+ctrx:{rate:1.08,pitch:1.25,openai:'shimmer',instruction:'稚气小女孩声，音调偏高，语速偏快，命令式气势十足，像小导演在训话，感叹号很多'},
 };
 let voiceAudio=null, voiceToken=0, voiceWarned={};
 function stopVoice(){
@@ -981,11 +1214,13 @@ if (!prefs.voiceOn || !line || line.who==='narrate') return null;
 const ch=CHARACTERS.find(c=>c.id===line.who);
 if (!ch) return null;
 const style=VOICE_STYLE[ch.id]||{rate:1,pitch:1,openai:'nova',instruction:''};
-// 语音语言选日语时读 AI 附带的日语版台词（ja 字段），没有就回退中文
-const useJa=prefs.voiceLang==='ja' && line.ja;
-if (prefs.voiceLang==='ja' && !line.ja && !voiceWarned.noja){ voiceWarned.noja=true;
-toast('AI 这句没给日语版，先读中文；下一句会自动要求它补日语'); }
-const text=String((useJa?line.ja:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
+// 显示语言与语音语言不一致时读 AI 附带的译文（tts 字段，旧 ja 字段兼容日语），没有就回退显示文本
+const vLang=langOf(prefs.voiceLang), tLang=langOf(prefs.textLang);
+const altText=line.tts||(vLang==='ja'?line.ja:'');
+const useAlt=vLang!==tLang && altText;
+if (vLang!==tLang && !altText && !voiceWarned.nottstext){ voiceWarned.nottstext=true;
+toast('AI 这句没给'+LANGS[vLang].name+'版语音文本，先按显示文本读；下一句会自动要求它补'); }
+const text=String((useAlt?altText:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
 if (!text) return null;
 const key=cleanApiKey(prefs.ttsKey)||cfg.key;
 try{
@@ -1024,7 +1259,7 @@ const url=base+'/api/v1/services/aigc/multimodal-generation/generation';
 const body={model:ttsModel,input:{text,
 voice_setting:{voice_id:voice,speed:style.rate,vol:1,pitch:Math.round((style.pitch-1)*10)},
 audio_setting:{sample_rate:32000,bitrate:128000,format:'mp3',channel:1},
-language_boost:useJa?'Japanese':'Chinese',output_format:'url'}};
+language_boost:LANGS[vLang].boost,output_format:'url'}};
 window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text};
 const resp=await fetch(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
@@ -1043,7 +1278,7 @@ audioUrl=/^https?:\/\//.test(audio)?audio:URL.createObjectURL(new Blob(
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
 input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
-instruction:style.instruction+(useJa?'，用自然的日语语调朗读':''),language_hints:[useJa?'ja':'zh']}};
+instruction:style.instruction+(vLang!=='zh'?'，用自然的'+LANGS[vLang].name+'语调朗读':''),language_hints:[LANGS[vLang].hint]}};
 window.__ttsLast={provider:'bailian',url,model:body.model,voice,text};
 const resp=await fetch(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
@@ -1093,7 +1328,7 @@ let lineQueue=[], currentOptions=null, typing=false, typeTimer=null, fullLine=''
 function openDialog(id){
 unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
-talkingTo=id;
+talkingTo=id; playSfx('dialog',0.8);
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
 preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr);
@@ -1106,22 +1341,43 @@ askAI(id, first
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
-lineSeq++; waitingVoice=false; currentPresent=null;
+lineSeq++; gateSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 talkingTo=null; lineQueue=[]; currentOptions=null;
 dlg.style.display='none'; optsBox.style.display='none';
 dlgAvatarEl.style.display='none';
-for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble) o.bubble.classList.remove('on'); }
+for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }
 saveState();
 }
 document.getElementById('btnLeave').onclick=closeDialog;
+for (const id of ['cfgSfxOn','cfgSfxVol']) document.getElementById(id).addEventListener('change',()=>{
+prefs.sfxOn=document.getElementById('cfgSfxOn').value==='on';
+prefs.sfxVol=document.getElementById('cfgSfxVol').value/100;
+savePrefs(); syncAmbientVol(); playSfx('click',0.8);});
+function feedSausage(){
+if (!talkingTo || busy || feedState) return;
+const id=talkingTo, ch=CHARACTERS.find(c=>c.id===id);
+feedState={id,t0:performance.now()};
+setExpr(id,'hap'); // 开心表情+面部面片
+addAff(id,2);
+pushLog(profile.name,'（喂'+ch.name+'吃了一根香肠）');
+toast('🌭 喂'+ch.name+'吃香肠，好感+2');
+[700,1250,1800].forEach(ms=>setTimeout(()=>playSfx('chew',0.9,0.9+Math.random()*0.25),ms));
+setTimeout(()=>{ // 嚼完再让 AI 回应，喂食事件进上下文
+if (talkingTo===id && !busy)
+askAI(id,'（玩家刚刚喂你吃了一根香肠，你开心地嚼着，嘴里还有吃的。自然地回应这一口，带点被投喂的反应）');
+else if (talkingTo===id) histories[id].push({role:'user',content:'（玩家喂你吃了一根香肠，你开心地吃掉了）'});
+},2800);
+}
+document.getElementById('btnFeed').onclick=feedSausage;
 
 let lineSeq=0, waitingVoice=false, currentPresent=null;
 function showLine(line){
 const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
 if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';
-dlgAvatarEl.style.display='none';}
+dlgAvatarEl.style.display='none';
+for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }}
 else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
 if (line.expr) setExpr(ch.id,line.expr);}
@@ -1149,13 +1405,12 @@ voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，�
 const present=url=>{ if (presented || seq!==lineSeq) return; presented=true;
 waitingVoice=false; currentPresent=null;
 dlgNext.textContent='▼ 点击继续'; startType(); playUrl(url); };
-currentPresent=()=>present(null); // 点击可跳过等待，声音好了照样播
+currentPresent=null; // 不再超时先出字：等这句语音生成好（失败为 null，只出字）再声画同步呈现
 const p=ttsPromise(line);
 p.then(url=>{ if (!presented) present(url); else playUrl(url); });
-setTimeout(()=>present(null),3000); // 封顶3秒不干等
 }
 function advance(){
-if (waitingVoice && currentPresent){ currentPresent(); return; } // 等语音时点击=先看字
+if (waitingVoice) return; // 语音生成中点击不跳过，等声画同步呈现
 stopVoice();
 if (typing){ clearInterval(typeTimer); typing=false;
 dlgText.textContent=fullLine; dlgNext.className='on'; return;}
@@ -1164,14 +1419,29 @@ if (currentOptions){ showOptions(currentOptions); currentOptions=null; dlgNext.t
 }
 document.getElementById('dlgBox').onclick=advance;
 
-function playTurn(id, turn){
+async function playTurn(id, turn){
 // turn: {lines:[{who,text,expr}], options:[str|{text,...}], affection:{id:delta}}
 lineQueue = (turn.lines||[]).slice();
 currentOptions = turn.options && turn.options.length? turn.options: null;
 if (turn.affection) for (const k in turn.affection) addAff(k, turn.affection[k]);
 optsBox.style.display='none';
+reloadPrefs();
+const voiceLines=lineQueue.filter(l=>l.who!=='narrate');
+if (prefs.voiceOn && voiceLines.length){
+// 整轮语音全部生成好再开始逐句出字+播放；失败的句子跳过语音只出字并提示
+const gateSeq=++lineSeq; waitingVoice=true;
+let done=0, failed=0;
+dlgText.textContent=''; dlgNext.className='';
+dlgNext.textContent='🎙 语音生成中 0/'+voiceLines.length+'…';
+await Promise.all(voiceLines.map(l=>ttsPromise(l).then(url=>{
+done++; if (!url) failed++;
+if (gateSeq===lineSeq) dlgNext.textContent='🎙 语音生成中 '+done+'/'+voiceLines.length+'…';
+})));
+if (gateSeq!==lineSeq || talkingTo!==id) return; // 等待期间已离开对话
+waitingVoice=false;
+if (failed) toast(failed+' 句语音生成失败，这几句只出字');
+}
 dlgNext.textContent='▼ 点击继续';
-prefetchVoice(lineQueue); // 台词一到就并行生成第一句语音
 if (lineQueue.length) showLine(lineQueue.shift());
 else if (currentOptions){ showOptions(currentOptions); currentOptions=null;}
 }
@@ -1203,7 +1473,7 @@ dlgInput.addEventListener('keydown',e=>{ if(e.key==='Enter') sendFree(); e.stopP
 function systemPrompt(id){
 const ch=CHARACTERS.find(c=>c.id===id);
 const others=CHARACTERS.filter(c=>c.id!==id).map(c=>c.name).join('、');
-reloadPrefs(); const jaMode=prefs.voiceLang==='ja';
+reloadPrefs(); const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
 return `你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
 放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
@@ -1212,9 +1482,10 @@ ${ch.persona}
 性格和说话方式严格按上面来，不要变成客服腔，不要提自己是 AI。
 
 
-{"lines":[{"who":"${id}","text":"台词"${jaMode?',"ja":"台词的日语版"':''},"expr":"nrm"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
-- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的。${jaMode?`
-- 每句角色台词必须额外带 "ja" 字段：同一句台词的自然日语版（galgame 日配口吻，保留语气词和性格），text 仍是中文；旁白可以不带 ja。`:''}
+{"lines":[{"who":"${id}","text":"台词"${needAlt?',"tts":"台词的语音语言版"':''},"expr":"nrm"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
+- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的。
+- 台词 text、旁白和 options 全部用${LANGS[tLang].name}写（显示语言）。${needAlt?`
+- 每句角色台词必须额外带 "tts" 字段：同一句台词的自然${LANGS[vLang].name}版（语音合成用，保留语气词和性格），text 仍是${LANGS[tLang].name}；旁白可以不带 tts。`:''}
 - options 给玩家 2-4 个回应选项，短句，口语化，带一点 galgame 的心动/搞笑感，不要全是正经话。
 - affection 是本回合好感增量，整数 -3 到 +5：聊得投机、被夸、被关心就加；无聊、冒犯、踩雷就减；平常 0 或 +1。
 - 台词自然口语，像真人聊天，别写小说腔，别重复玩家的话。`;
@@ -1226,8 +1497,8 @@ if (a<0||b<=a) throw new Error('no json');
 const obj=JSON.parse(s.slice(a,b+1));
 if (!Array.isArray(obj.lines)||!obj.lines.length) throw new Error('no lines');
 obj.lines=obj.lines.filter(l=>l&&l.text).map(l=>({
-who:['znyx','cyjg','ljy','narrate'].includes(l.who)?l.who:'narrate',
-text:String(l.text), ja:l.ja?String(l.ja):'', expr:EXPRS.includes(l.expr)?l.expr:'nrm'}));
+who:['znyx','cyjg','ljy','ctrx','narrate'].includes(l.who)?l.who:'narrate',
+text:String(l.text), ja:l.ja?String(l.ja):'', tts:l.tts?String(l.tts):(l.ja?String(l.ja):''), expr:EXPRS.includes(l.expr)?l.expr:'nrm'}));
 obj.options=Array.isArray(obj.options)?obj.options.filter(o=>typeof o==='string'&&o.trim()).slice(0,4):[];
 if (!obj.options.length) obj.options=['嗯，然后呢？','哈哈，真的假的','我先走啦，改天聊'];
 obj.affection=(obj.affection&&typeof obj.affection==='object')?obj.affection:{};
@@ -1261,9 +1532,10 @@ const data=await resp.json();
 const raw=data.choices?.[0]?.message?.content||'';
 const turn=parseTurnJSON(raw);
 reloadPrefs();
-if (prefs.voiceLang==='ja' && !jaRetried && turn.lines.some(l=>l.who!=='narrate' && !l.ja)){
+if (langOf(prefs.voiceLang)!==langOf(prefs.textLang) && !jaRetried
+&& turn.lines.some(l=>l.who!=='narrate' && !l.tts)){
 stopThink(); busy=false;
-return askAI(id, playerText+'\n（系统提醒：上一回合你漏了 ja 字段。本回合每句角色台词必须带 ja 日语版，重新回复）', true);
+return askAI(id, playerText+'\n（系统提醒：上一回合你漏了 tts 字段。本回合每句角色台词必须带 tts 语音语言版译文，重新回复）', true);
 }
 hist.push({role:'assistant',content:raw});
 stopThink();
@@ -1316,14 +1588,18 @@ document.getElementById('cfgWeather').value=['rain','snow'].includes(prefs.weath
 document.getElementById('cfgJoyOn').value=prefs.joyOn===false?'off':'on';
 document.getElementById('cfgNameOn').value=prefs.nameOn===false?'off':'on';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
+document.getElementById('cfgSfxOn').value=prefs.sfxOn?'on':'off';
+document.getElementById('cfgSfxVol').value=Math.round((prefs.sfxVol??0.7)*100);
 document.getElementById('cfgTtsProvider').value=prefs.ttsProvider;
-document.getElementById('cfgVoiceLang').value=prefs.voiceLang==='ja'?'ja':'zh';
+document.getElementById('cfgTextLang').value=langOf(prefs.textLang);
+document.getElementById('cfgVoiceLang').value=langOf(prefs.voiceLang);
 document.getElementById('cfgTtsBase').value=prefs.ttsBase;
 document.getElementById('cfgTtsKey').value=prefs.ttsKey;
 document.getElementById('cfgTtsModel').value=prefs.ttsModel;
 document.getElementById('cfgVoiceZnyx').value=prefs.voices.znyx;
 document.getElementById('cfgVoiceCyjg').value=prefs.voices.cyjg;
 document.getElementById('cfgVoiceLjy').value=prefs.voices.ljy;
+document.getElementById('cfgVoiceCtrx').value=prefs.voices.ctrx;
 document.getElementById('settingsTitle').textContent=!required?'⚙ AI 设置'
 :(!cfg.key?'🔑 先填 API 才能开始':'先告诉她们你是谁');
 document.getElementById('btnCloseCfg').style.display=required?'none':'';
@@ -1358,15 +1634,19 @@ prefs.weather=document.getElementById('cfgWeather').value; applyEnv();
 prefs.joyOn=document.getElementById('cfgJoyOn').value!=='off'; applyJoy();
 prefs.nameOn=document.getElementById('cfgNameOn').value!=='off'; applyNameplates();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
+prefs.sfxOn=document.getElementById('cfgSfxOn').value==='on';
+prefs.sfxVol=document.getElementById('cfgSfxVol').value/100; syncAmbientVol();
 prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
-prefs.voiceLang=document.getElementById('cfgVoiceLang').value;
+prefs.textLang=langOf(document.getElementById('cfgTextLang').value);
+prefs.voiceLang=langOf(document.getElementById('cfgVoiceLang').value);
 prefs.ttsBase=document.getElementById('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
 prefs.ttsKey=cleanApiKey(document.getElementById('cfgTtsKey').value);
 prefs.ttsModel=document.getElementById('cfgTtsModel').value.trim()
 ||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
 prefs.voices={ znyx:document.getElementById('cfgVoiceZnyx').value.trim(),
 cyjg:document.getElementById('cfgVoiceCyjg').value.trim(),
-ljy:document.getElementById('cfgVoiceLjy').value.trim() };
+ljy:document.getElementById('cfgVoiceLjy').value.trim(),
+ctrx:document.getElementById('cfgVoiceCtrx').value.trim() };
 voiceWarned={};
 savePrefs(); applyQuality();
 if (!prefs.voiceOn) stopVoice();
@@ -1377,8 +1657,8 @@ else toast('AI 已接入，走近她们聊聊吧');
 settingsRequired=false;
 };
 // 语音相关字段改动即自动保存，关设置不点保存也立即生效
-['cfgVoiceOn','cfgTtsProvider','cfgVoiceLang','cfgTtsBase','cfgTtsKey','cfgTtsModel',
-'cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy'].forEach(id=>{
+['cfgVoiceOn','cfgTtsProvider','cfgTextLang','cfgVoiceLang','cfgTtsBase','cfgTtsKey','cfgTtsModel',
+'cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy','cfgVoiceCtrx'].forEach(id=>{
 const el=document.getElementById(id);
 if (el){ el.addEventListener('change',syncVoicePrefsFromForm); el.addEventListener('input',syncVoicePrefsFromForm); }
 });
@@ -1584,7 +1864,8 @@ id=String(id||'');
 for (const m of VOICE_TARGET_MODELS) if (id.indexOf(m+'-')===0) return m;
 return '';
 }
-const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！'};
+const AUDITION_TTS={zh:'你好呀。',ja:'こんにちは。',en:'Hello there.',ko:'안녕하세요.'};
+const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！',ctrx:'你好呀，我是陈天睿，戏剧社的导演！'};
 async function auditionVoice(charId, voiceId, btn){
 voiceId=String(voiceId||'').trim();
 if (!voiceId){ toast('先填或选一个音色，再试听'); return; }
@@ -1600,7 +1881,7 @@ const oldText=btn?btn.textContent:'';
 if (btn){ btn.disabled=true; btn.textContent='合成中…'; }
 try{
 stopVoice();
-const url=await fetchTtsUrl({who:charId,text:AUDITION_LINES[charId]||'你好呀。'});
+const url=await fetchTtsUrl({who:charId,text:AUDITION_LINES[charId]||'你好呀。',tts:AUDITION_TTS[langOf(prefs.voiceLang)]});
 if (url){
 voiceAudio=new Audio(url);
 await voiceAudio.play().catch(()=>toast('浏览器拦下了播放，再点一次试听'));
@@ -1694,10 +1975,10 @@ list.style.display='block';
 });
 if (voices.length===1){
 const id=String(voices[0].voice_id);
-['cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy'].forEach(i=>document.getElementById(i).value=id);
+['cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy','cfgVoiceCtrx'].forEach(i=>document.getElementById(i).value=id);
 document.querySelectorAll('.voicePickList .voiceItem').forEach(it=>
 it.classList.toggle('sel',it.dataset.voiceId===id));
-voiceStat('已获取 1 个音色，完整 ID 已自动填给三个人，点每行「试听」听听；保存设置后生效');
+voiceStat('已获取 1 个音色，完整 ID 已自动填给四个人，点每行「试听」听听；保存设置后生效');
 }else{
 voiceStat('已获取 '+voices.length+' 个音色：列表只显示描述摘要，分不清点每项「试听」，点描述选中填入；保存设置后生效');
 }
@@ -1719,7 +2000,7 @@ toast('走近人物，按 E 或点她对话');
 }
 document.getElementById('btnStart').onclick=()=>{
 if (!cfg.key || !profileSet){ openSettings(true); return; }
-startGame();
+startGame(); startAmbient();
 };
 
 /* ---- 画质 / 面板 / 动作按钮 / 自动存档 ---- */
@@ -1755,10 +2036,10 @@ document.getElementById('btnVoiceTest').onclick=()=>{
 syncVoicePrefsFromForm();
 prefs.voiceOn=true;
 // 试听用第一个填了音色的人（只填张宁远也能听）
-const testLines={znyx:'……听得见吗？我是张宁远。',cyjg:'听得见吗？我是常一江。',ljy:'喂喂，听得见吗？我是李佳瑜，本班情报中心！'};
-const testJa={znyx:'……聞こえる？張寧遠よ。',cyjg:'聞こえる？常一江だよ。',ljy:'ねえねえ、聞こえる？李佳瑜、このクラスの情報センターよ！'};
-const testWho=['znyx','cyjg','ljy'].find(id=>prefs.voices[id])||'ljy';
-speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho]});
+const testLines={znyx:'……听得见吗？我是张宁远。',cyjg:'听得见吗？我是常一江。',ljy:'喂喂，听得见吗？我是李佳瑜，本班情报中心！',ctrx:'喂，听得见吗？我是陈天睿！不许拒绝，导演的话一律照办！'};
+const testJa={znyx:'……聞こえる？張寧遠よ。',cyjg:'聞こえる？常一江だよ。',ljy:'ねえねえ、聞こえる？李佳瑜、このクラスの情報センターよ！',ctrx:'ねえ、聞こえる？陳天睿よ！拒否は許さない、監督の言う通りにして！'};
+const testWho=['znyx','cyjg','ljy','ctrx'].find(id=>prefs.voices[id])||'ljy';
+speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho],tts:{zh:testLines[testWho],ja:testJa[testWho],en:'Hello, can you hear me?',ko:'여보세요, 들리나요?'}[langOf(prefs.voiceLang)]});
 };
 document.getElementById('btnResetSave').onclick=()=>{
 if (!confirm('重置存档？好感、对话记录、位置和名字性别都会清掉，API 配置保留。')) return;
@@ -1860,7 +2141,7 @@ checkOrientation(); syncFullscreenBtn();
 // 人行道 x 范围约 ±(4.0~7.4)，溜达带取 ±(4.7~6.3)；z 以出生点为中心 ±15
 const ROAM={ nearStop:3.2, modelSpeed:0.95, spriteSpeed:0.6, zRange:15 };
 function initRoam(o,ch){
-o.roam={ state:'pause', t:1+Math.random()*4, target:null, yaw:0,
+o.roam={ state:'pause', t:0.5+Math.random()*6, target:null, yaw:0, speedK:0.8+Math.random()*0.35, lookYaw:0,
 home:[ch.pos[0],ch.pos[1]], side:Math.sign(ch.pos[0])||1, stepPhase:Math.random()*6 };
 }
 for (const ch of CHARACTERS) initRoam(charObjs[ch.id],ch);
@@ -1884,19 +2165,20 @@ const mustStop = talkingTo===ch.id || (started && distPlayer<ROAM.nearStop);
 if (mustStop){ r.state='pause'; r.t=Math.max(r.t,1.2); return 'idle'; }
 r.t-=dt;
 if (r.state==='pause'){
-if (r.t<=0){ r.target=pickRoamTarget(o,ch); r.state='walk'; }
+if (r.t<=0){ r.target=pickRoamTarget(o,ch); r.state='walk'; r.speedK=0.78+Math.random()*0.42; }
 else return 'idle';
 }
 if (r.state==='walk' && r.target){
 const dx=r.target[0]-ch.pos[0], dz=r.target[1]-ch.pos[1];
 const dist=Math.hypot(dx,dz);
-if (dist<0.25){ r.state='pause'; r.t=2.5+Math.random()*4.5; r.target=null; return 'idle'; }
+if (dist<0.25){ r.state='pause'; r.t=Math.random()<0.18? 9+Math.random()*8 : 1.5+Math.random()*6.5; r.target=null; return 'idle'; }
+if (Math.random()<dt*0.03){ r.state='pause'; r.t=1+Math.random()*3.5; return 'idle'; } // 走一半随机停下发呆
 const wantYaw=Math.atan2(dx,dz);
 let dy=wantYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
 r.yaw+=dy*Math.min(1,dt*3.2);
 // 转向没对准时先慢走，避免横着滑
 const speed=(o.model&&prefs.charMode!=='sprite'?ROAM.modelSpeed:ROAM.spriteSpeed)
-*Math.max(0.25,Math.cos(dy));
+*Math.max(0.25,Math.cos(dy))*r.speedK;
 ch.pos[0]+=Math.sin(r.yaw)*speed*dt;
 ch.pos[1]+=Math.cos(r.yaw)*speed*dt;
 r.stepPhase+=dt*speed*3.4;
@@ -1916,7 +2198,7 @@ if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
-updatePrecip(dt,t);
+updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt);
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
@@ -1939,6 +2221,17 @@ if (o.model){
  let dy=targetYaw-o.model.rotation.y;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
  o.model.rotation.y+=dy*Math.min(1,dt*4);
+ // 随机小动作：停下时偶尔歪头/左右张望/小幅蹦一下，别整齐划一
+ if (roamState!=='walk' && talkingTo!==ch.id){
+   o.microT=(o.microT??(2+Math.random()*7))-dt;
+   if (o.microT<=0){ o.microT=3.5+Math.random()*8;
+     o.micro={kind:['tilt','lookL','lookR','bounce'][Math.random()*4|0],t:0,dur:0.9+Math.random()*0.9}; }
+ }
+ if (o.micro){ const m=o.micro; m.t+=dt; const k=Math.sin(Math.min(1,m.t/m.dur)*Math.PI);
+   if (m.kind==='tilt') o.model.rotation.z=k*0.07;
+   else if (m.kind==='bounce') o.model.position.y+=Math.abs(Math.sin(m.t*9))*0.03*k;
+   else o.model.rotation.y+=(m.kind==='lookL'?-1:1)*k*0.45;
+   if (m.t>=m.dur){ o.micro=null; o.model.rotation.z=0; } }
  // mixer 更新前先还原骨骼到上一帧动画姿态：否则 mixer 会把叠加的偏移
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
  const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
@@ -2034,6 +2327,59 @@ if (o.model){
    if (e.tap && o.footR) applyWorldRot(o.footR,latE,Math.sin(t*9.5)*11*e.tap*k); // 生气脚尖点地
    if (e.bounce) o.model.position.y+=Math.abs(Math.sin(t*7.2))*0.032*e.bounce*k; // 开心小跳
  }
+ // 对话时头颈看向玩家脸（相机位置）：平滑转向、幅度钳制别扭脖子；溜达时不强制（淡出回正）
+ const lookOn=(talkingTo===ch.id && prefs.charMode!=='sprite')?1:0;
+ o.lookAmt=(o.lookAmt??0)+(lookOn-(o.lookAmt??0))*Math.min(1,dt*4.5);
+ if (o.lookAmt>0.01 && (o.head||o.neck)){
+   const dx=camera.position.x-ch.pos[0], dz=camera.position.z-ch.pos[1];
+   let relYaw=Math.atan2(dx,dz)-o.model.rotation.y;
+   relYaw=Math.atan2(Math.sin(relYaw),Math.cos(relYaw));
+   const yawDeg=THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(relYaw),-38,38);
+   const headY=0.14+ch.height*0.92;
+   const pitchDeg=THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(
+     Math.atan2(camera.position.y-headY,Math.max(0.4,Math.hypot(dx,dz)))),-16,22);
+   o.lookYawCur=(o.lookYawCur??0)+(yawDeg-(o.lookYawCur??0))*Math.min(1,dt*5);
+   o.lookPitchCur=(o.lookPitchCur??0)+(pitchDeg-(o.lookPitchCur??0))*Math.min(1,dt*5);
+   const fwdL=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const latL=new THREE.Vector3(fwdL.z,0,-fwdL.x), upL=new THREE.Vector3(0,1,0);
+   const k=o.lookAmt;
+   if (o.neck){ applyWorldRot(o.neck,upL,o.lookYawCur*0.35*k);
+     applyWorldRot(o.neck,latL,-o.lookPitchCur*0.3*k); }
+   if (o.head){ applyWorldRot(o.head,upL,o.lookYawCur*0.65*k);
+     applyWorldRot(o.head,latL,-o.lookPitchCur*0.7*k); }
+ }
+ // 面部表情面片贴合脸前：随模型朝向+看向玩家的头转一起动，平常/非对话不显示
+ if (o.facePlane){
+   const showFace=talkingTo===ch.id && prefs.charMode!=='sprite' && o.emoExpr && o.emoExpr!=='nrm';
+   o.facePlane.visible=!!showFace;
+   if (showFace){
+     if (o.facePlane.userData.expr!==o.emoExpr){ o.facePlane.userData.expr=o.emoExpr;
+       o.facePlane.material.map=faceTex(o.emoExpr); o.facePlane.material.needsUpdate=true; }
+     const yaw=o.model.rotation.y+THREE.MathUtils.degToRad((o.lookYawCur||0)*0.8);
+     const d=0.145*(ch.height/1.62)+0.015;
+     o.facePlane.position.set(Math.sin(yaw)*d, ch.height*0.912, Math.cos(yaw)*d);
+     o.facePlane.rotation.set(-THREE.MathUtils.degToRad((o.lookPitchCur||0)*0.7), yaw, 0, 'YXZ');
+   }
+ }
+ // 喂香肠动画：从玩家手边递到嘴边，嚼动（头/身体小幅点头）后收回
+ if (feedState && feedState.id===ch.id){
+   const ft=(performance.now()-feedState.t0)/1000;
+   if (ft>3.4){ feedState=null; sausage.visible=false; }
+   else{
+     sausage.visible=true;
+     const yaw=o.model.rotation.y;
+     const mouth=new THREE.Vector3(ch.pos[0]+Math.sin(yaw)*0.17,0.14+ch.height*0.885,ch.pos[1]+Math.cos(yaw)*0.17);
+     const hand=camera.position.clone(); hand.y-=0.28;
+     const k=ft<0.7? ft/0.7 : ft>2.7? Math.max(0,1-(ft-2.7)/0.7) : 1;
+     const ease=k*k*(3-2*k);
+     sausage.position.lerpVectors(hand,mouth,ease);
+     if (ft>=0.7&&ft<=2.7) sausage.position.y+=Math.abs(Math.sin(ft*9))*0.012; // 咀嚼小抖
+     sausage.lookAt(mouth.x+Math.sin(yaw),mouth.y,mouth.z+Math.cos(yaw));
+     sausage.rotateX(Math.PI/2); // 胶囊长轴对准嘴
+     if (ft>=0.7&&ft<=2.7){ o.model.position.y+=Math.abs(Math.sin(ft*9))*0.01;
+       if (o.facePlane) o.facePlane.scale.y=1+Math.sin(ft*18)*0.05; }
+   }
+ } else if (o.facePlane) o.facePlane.scale.y=1;
  // 补光贴在模型正前方偏上，朝向哪边亮哪边（正面永远看得清）
  if (o.fillLight){ const fy=o.model.rotation.y;
    o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,0.14+ch.height+0.25,ch.pos[1]+Math.cos(fy)*1.6); }
@@ -2050,23 +2396,33 @@ o.plate.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
 o.plate.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
 const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
 o.plate.classList.toggle('near', started &&!talkingTo && d<3.4);
-if (o.bubble && o.bubble.classList.contains('on')){
+if (o.bubble){
+if (o.bubble.classList.contains('on') && o.bubbleUntil && performance.now()>o.bubbleUntil){
+o.bubble.classList.remove('on');
+if (o.bubbleExpr==='sur' && o.emoExpr==='sur') o.emoExpr='nrm';
+}
+if (o.bubble.classList.contains('on')){
 projV.set(ch.pos[0],0.14+ch.height+0.34,ch.pos[1]).project(camera);
 o.bubble.style.opacity=projV.z>1?0:1;
 o.bubble.style.left=((projV.x*0.5+0.5)*innerWidth+42)+'px';
 o.bubble.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
+} else o.bubble.style.opacity=0; // 内联 opacity 必须同步清，否则摘 class 后气泡还留着
 }
 }
 renderer.render(scene,camera);
 }
 tick();
-addEventListener('resize',()=>{
+function syncViewport(){
 camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
-renderer.setSize(innerWidth,innerHeight);
-});
+renderer.setSize(innerWidth,innerHeight,false);
+}
+addEventListener('resize',syncViewport);
+addEventListener('orientationchange',()=>setTimeout(syncViewport,60));
+if (window.visualViewport) visualViewport.addEventListener('resize',syncViewport);
+syncViewport();
 
 // 调试/测试钩子
-window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
+window.__game={player, aff, prefs, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt,
@@ -2075,4 +2431,4 @@ get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
 get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;},
-get talkingTo(){return talkingTo;}};
+get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}};
