@@ -645,7 +645,7 @@ applyModelBright();
 o.mixer=new THREE.AnimationMixer(model);
 o.actions={};
 const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
-const ownIdle=pick('Idle_3','Idle_15');
+const ownIdle=pick('Idle_3','Idle_15','Idle_9')||gltf.animations.find(a=>/^Idle/.test(a.name))||null;
 o.hasOwnIdle=!!ownIdle;
 o.idleSource=ownIdle?'own':'talk-fallback'; // 无待机者先说话兜底，捐赠待机到位后 ensureRetargetedIdle 替换
 const clips={ idle:ownIdle||pick('Talk_with_Hands_Open'), talk:pick('Talk_with_Hands_Open'),
@@ -653,7 +653,7 @@ walk:pick('Walking_Woman','Walking'), run:pick('Running','run_fast_5_inplace'), 
 for (const k in clips) if (clips[k]){ o.actions[k]=o.mixer.clipAction(clips[k]); o.actions[k].timeScale=MODEL_ANIM_SPEED[k]||1; }
 o.curAnim=null;
 playModelAnim(o,'idle');
-if (ownIdle && !donorIdle){
+if (ownIdle && ownIdle.name==='Idle_3' && !donorIdle){ // 捐赠待机只认张宁远 Idle_3，常一江 Idle_9 自用不当捐赠源
 donorIdle={clip:ownIdle, hipsY:o.hipsRestY};
 for (const c2 of CHARACTERS) ensureRetargetedIdle(charObjs[c2.id]);
 } else ensureRetargetedIdle(o);
