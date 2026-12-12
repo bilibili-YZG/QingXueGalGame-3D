@@ -7,11 +7,11 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'remote'? 'remote': 'local';
 const REMOTE_BASE = 'https://aigal.slpd.club/assets/sprites/';
 const CHARACTERS = [
-{ id:'znyx', name:'张宁远', color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_', model:'assets/models/znyx.glb',
+{ id:'znyx', name:'张宁远', height:1.53, color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_', model:'assets/models/znyx.glb',
 persona:'张宁远（性转女版），高二(4)班，编程高手，懂 AI，会调模型写提示词。话不多，冷静直接，爱用技术梗；聊代码和 AI 滔滔不绝，别的就「嗯」「哦」。灰紫双马尾、黑紫耳机挂脖、紫水晶吊坠，清冷慵懒，半睁着眼像没睡醒。硬件一窍不通。'},
-{ id:'cyjg', name:'常一江', color:'#ffb35c', pos:[5.3,1.5], remotePrefix:'spr_cyjg_cas_', model:'assets/models/cyjg.glb',
+{ id:'cyjg', name:'常一江', height:1.62, color:'#ffb35c', pos:[5.3,1.5], remotePrefix:'spr_cyjg_cas_', model:'assets/models/cyjg.glb',
 persona:'常一江（性转女版），高二(4)班体委，玩家（转校生）的同桌，年级睡神。傲娇嘴硬爱呛人但仗义，谁有难处她第一个到；怕苦爱吃甜，被夸耳尖发红；口癖「……无语」「别问，问就是祖传」。家里开豆浆铺，凌晨四点帮爷爷磨豆浆，每天只喝一杯冰豆浆。紫发长发、淡紫卫衣。'},
-{ id:'ljy', name:'李佳瑜', color:'#ff8fb5', pos:[-5.3,9.5], remotePrefix:'spr_ljy_sch_', model:'assets/models/ljy.glb',
+{ id:'ljy', name:'李佳瑜', height:1.70, color:'#ff8fb5', pos:[-5.3,9.5], remotePrefix:'spr_ljy_sch_', model:'assets/models/ljy.glb',
 persona:'李佳瑜，高二(4)班班长，自称「本班情报中心，有事问我，没事也问我」。活泼八卦嗓门大，消息灵通，热心肠爱撮合别人；有点水仙又有点容貌焦虑；语速快感叹号多，口癖「66」「别这么说」。栗色长发、紫色蝴蝶结发带、细框眼镜。'},
 ];
 const EXPRS = ['nrm','hap','shy','sur','ann','irr','dis','cry'];
@@ -414,7 +414,7 @@ shadow.position.x=.34; shadow.position.z=.52;
 group.add(shadow);
 // 立绘面片
 const full = SPRITE_MODE==='local';
-const H = full?1.68:1.35, W = full?H*768/1152:H*880/800;
+const H = (full?1.68:1.35)*(ch.height/1.62), W = full?H*768/1152:H*880/800; // 立绘按身高比例：张1.53<常1.62<李1.70
 const mat = new THREE.MeshBasicMaterial({transparent:true, alphaTest:.08, side:THREE.DoubleSide});
 const plane = new THREE.Mesh(new THREE.PlaneGeometry(W,H), mat);
 plane.position.y = H/2 + (full?0:0.02);
@@ -604,7 +604,7 @@ gltfLoader.load(ch.model, gltf=>{
 const model=gltf.scene;
 // Meshy 导出本身约 1.6m 高、脚底在原点（骨骼厘米制经 Armature 0.01 缩放），
  // 不能用几何包围盒归一（蒙皮网格包围盒会被 Armature 缩放误导放大百倍）
-model.scale.setScalar(1.01);
+model.scale.setScalar(1.01*(ch.height/1.62)); // 身高排序 张1.53<常1.62<李1.70，脚底仍在原点贴地
 model.position.y=0;
 model.traverse(n=>{
 n.userData.charId=ch.id;
@@ -662,6 +662,50 @@ o.modelReady=true;
 applyCharMode();
 }, undefined, err=>{ console.warn('模型加载失败，保留立绘', ch.id, err); });
 }
+
+
+/* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
+// 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
+const PROP_OBSTACLES=[[6.65,-1.4],[6.65,2.4]]; // 溜达选点避让
+{
+const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
+g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
+g.fillStyle='#ffeec9'; g.font='bold 52px "PingFang SC","Microsoft YaHei",sans-serif';
+g.textAlign='center'; g.textBaseline='middle'; g.fillText('常家豆浆铺',w/2,h/2+2); });
+const sign=new THREE.Mesh(new THREE.PlaneGeometry(7.6,1.05),new THREE.MeshBasicMaterial({map:signTex}));
+sign.position.set(7.30,3.1,0.5); sign.rotation.y=-Math.PI/2; scene.add(sign);
+const glassTex=canvasTex(256,128,(g,w,h)=>{ const gr=g.createLinearGradient(0,0,0,h);
+gr.addColorStop(0,'#e8a86b'); gr.addColorStop(1,'#9a5f46'); g.fillStyle=gr; g.fillRect(0,0,w,h);
+g.fillStyle='rgba(70,40,50,.55)'; for(let i=0;i<5;i++) g.fillRect(14+i*50,58+((i*37)%26),30,70);
+g.fillStyle='rgba(255,240,200,.5)'; g.fillRect(0,10,w,16);
+g.strokeStyle='rgba(40,26,40,.9)'; g.lineWidth=7; g.strokeRect(0,0,w,h);
+for(let i=1;i<4;i++){ g.beginPath(); g.moveTo(i*w/4,0); g.lineTo(i*w/4,h); g.stroke(); } });
+const glass=new THREE.Mesh(new THREE.PlaneGeometry(7.2,2.3),new THREE.MeshBasicMaterial({map:glassTex}));
+glass.position.set(7.33,1.3,0.5); glass.rotation.y=-Math.PI/2; scene.add(glass);
+}
+// 道具模型归一：按目标高度缩放、XZ 居中、脚底落人行道面 y=0.14，投/收阴影
+function loadProp(url,targetH,spots){
+gltfLoader.load(url,gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=targetH/Math.max(size.y,0.001);
+for (const [x,z,ry] of spots){
+const m=proto.clone(true);
+m.scale.setScalar(sc);
+m.position.set(x-center.x*sc,0.14-box.min.y*sc,z-center.z*sc);
+m.rotation.y=ry||0;
+scene.add(m);
+}
+window.__propsReady=(window.__propsReady||0)+1;
+},undefined,err=>console.warn('道具模型加载失败',url,err));
+}
+// 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
+loadProp('assets/models/table.glb',0.75,[[6.65,-1.4,0.3],[6.65,2.4,-0.2]]);
+loadProp('assets/models/stool.glb',0.45,[
+[6.65,-2.15,0],[6.65,-0.65,2.8],[5.95,-1.4,1.2],
+[6.65,1.65,0.5],[6.65,3.15,3.1],[5.95,2.4,-1.0]]);
 
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
 const viewMode='first';
@@ -1817,6 +1861,7 @@ const z=THREE.MathUtils.clamp(o.roam.home[1]+(Math.random()*2-1)*ROAM.zRange,-32
 if (Math.hypot(x-ch.pos[0],z-ch.pos[1])<3.5) continue;
 let clash=false;
 for (const c2 of CHARACTERS) if (c2!==ch && Math.hypot(x-c2.pos[0],z-c2.pos[1])<2.2) clash=true;
+for (const ob of PROP_OBSTACLES) if (Math.hypot(x-ob[0],z-ob[1])<1.15) clash=true; // 避开豆浆铺桌椅
 if (!clash) return [x,z];
 }
 return [o.roam.home[0],o.roam.home[1]];
@@ -1981,14 +2026,14 @@ if (o.model){
  }
  // 补光贴在模型正前方偏上，朝向哪边亮哪边（正面永远看得清）
  if (o.fillLight){ const fy=o.model.rotation.y;
-   o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,2.0,ch.pos[1]+Math.cos(fy)*1.6); }
+   o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,0.14+ch.height+0.25,ch.pos[1]+Math.cos(fy)*1.6); }
  // 非平常表情时切待机作底子叠立绘情绪姿势（说话手势会把姿势搅乱）；平常表情照常说话手势
  if (!window.__forceAnim) playModelAnim(o,
    talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
    : roamState==='walk'? 'walk' : 'idle');
 }
 // 名字牌投影
-projV.set(ch.pos[0], (SPRITE_MODE==='local'?1.86:1.52), ch.pos[1]).project(camera);
+projV.set(ch.pos[0], 0.14+ch.height+(SPRITE_MODE==='local'?0.24:0.02), ch.pos[1]).project(camera);
 const behind=projV.z>1;
 o.plate.style.opacity=behind?0:1;
 o.plate.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
@@ -1996,7 +2041,7 @@ o.plate.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
 const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
 o.plate.classList.toggle('near', started &&!talkingTo && d<3.4);
 if (o.bubble && o.bubble.classList.contains('on')){
-projV.set(ch.pos[0],1.94,ch.pos[1]).project(camera);
+projV.set(ch.pos[0],0.14+ch.height+0.34,ch.pos[1]).project(camera);
 o.bubble.style.opacity=projV.z>1?0:1;
 o.bubble.style.left=((projV.x*0.5+0.5)*innerWidth+42)+'px';
 o.bubble.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
