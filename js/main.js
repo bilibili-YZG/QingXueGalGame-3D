@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /* ================= 配置 ================= */
 // 贴图来源：默认本地全身图 assets/；?sprites=remote 时热链原站半身立绘
 const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'remote'? 'remote': 'local';
 const REMOTE_BASE = 'https://aigal.slpd.club/assets/sprites/';
 const CHARACTERS = [
-{ id:'znyx', name:'张宁远', color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_',
+{ id:'znyx', name:'张宁远', color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_', model:'assets/models/znyx.glb',
 persona:'张宁远（性转女版），高二(4)班，编程高手，懂 AI，会调模型写提示词。话不多，冷静直接，爱用技术梗；聊代码和 AI 滔滔不绝，别的就「嗯」「哦」。灰紫双马尾、黑紫耳机挂脖、紫水晶吊坠，清冷慵懒，半睁着眼像没睡醒。硬件一窍不通。'},
 { id:'cyjg', name:'常一江', color:'#ffb35c', pos:[5.3,1.5], remotePrefix:'spr_cyjg_cas_',
 persona:'常一江（性转女版），高二(4)班体委，玩家（转校生）的同桌，年级睡神。傲娇嘴硬爱呛人但仗义，谁有难处她第一个到；怕苦爱吃甜，被夸耳尖发红；口癖「……无语」「别问，问就是祖传」。家里开豆浆铺，凌晨四点帮爷爷磨豆浆，每天只喝一杯冰豆浆。紫发长发、淡紫卫衣。'},
@@ -30,7 +32,7 @@ JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', voiceOn:true, voiceLang:'zh', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', voiceOn:true, voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:''}, prefs.voices||{});
@@ -327,6 +329,65 @@ for (const e of EXPRS) if(!o.texCache[e])
 texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texCache[e]=t;});
 }
 
+
+/* ================= 3D 模型角色（有 model 的角色用真模型，立绘作加载前/失败兜底） ================= */
+const gltfLoader = new GLTFLoader();
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+// 动画微调（可爱小女生风）：速度参数（1=原速）
+// 待机放慢=轻微呼吸小幅晃；走路略快=小碎步轻快；跑步略快=活泼；说话手势略慢更自然
+const MODEL_ANIM_SPEED = { idle:0.8, talk:0.95, walk:1.2, run:1.15, jump:1 };
+// 脚尖外旋修正：Meshy 走/跑动画内八严重，给脚骨加外旋偏移（度），脚尖朝前微外八
+const FOOT_OUT_DEG = 16;
+function applyCharMode(){
+for (const ch of CHARACTERS){
+const o=charObjs[ch.id];
+if (!o.model) continue;
+const useModel = prefs.charMode!=='sprite';
+o.model.visible = useModel;
+// 模型模式藏立绘面片（保留作点击判定）；立绘模式恢复
+o.mat.opacity = useModel?0:1; o.mat.depthWrite = !useModel; o.mat.needsUpdate=true;
+}
+}
+function playModelAnim(o, name){
+if (!o.actions || o.curAnim===name || !o.actions[name]) return;
+const next=o.actions[name];
+next.reset().fadeIn(0.35).play();
+if (o.curAnim && o.actions[o.curAnim]) o.actions[o.curAnim].fadeOut(0.35);
+o.curAnim=name;
+}
+for (const ch of CHARACTERS){
+if (!ch.model) continue;
+const o=charObjs[ch.id];
+gltfLoader.load(ch.model, gltf=>{
+const model=gltf.scene;
+// Meshy 导出本身约 1.6m 高、脚底在原点（骨骼厘米制经 Armature 0.01 缩放），
+ // 不能用几何包围盒归一（蒙皮网格包围盒会被 Armature 缩放误导放大百倍）
+model.scale.setScalar(1.01);
+model.position.y=0;
+model.traverse(n=>{
+n.userData.charId=ch.id;
+if (n.isMesh){ n.castShadow=true; n.frustumCulled=false; }
+if (n.name.endsWith('LeftFoot')) o.footL=n;
+if (n.name.endsWith('RightFoot')) o.footR=n;
+if (n.name.endsWith('LeftLeg')) o.shinL=n;
+if (n.name.endsWith('RightLeg')) o.shinR=n;
+});
+o.group.add(model);
+o.model=model;
+o.mixer=new THREE.AnimationMixer(model);
+o.actions={};
+const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
+const clips={ idle:pick('Idle_3','Idle_15'), talk:pick('Talk_with_Hands_Open'),
+walk:pick('Walking_Woman','Walking'), run:pick('Running','run_fast_5_inplace'), jump:pick('Happy_jump_f') };
+for (const k in clips) if (clips[k]){ o.actions[k]=o.mixer.clipAction(clips[k]); o.actions[k].timeScale=MODEL_ANIM_SPEED[k]||1; }
+o.curAnim=null;
+playModelAnim(o,'idle');
+// 模型到位后按人物表现开关决定显模型还是立绘（加载失败则一直立绘兜底）
+o.modelReady=true;
+applyCharMode();
+}, undefined, err=>{ console.warn('模型加载失败，保留立绘', ch.id, err); });
+}
+
 /* ================= 主角小人（第三人称） ================= */
 let viewMode='first';
 const avatarGroup=new THREE.Group();
@@ -479,8 +540,8 @@ const raycaster = new THREE.Raycaster();
 function clickChar(cx,cy){
 const ndc = new THREE.Vector2(cx/innerWidth*2-1, -(cy/innerHeight)*2+1);
 raycaster.setFromCamera(ndc, camera);
-const planes = CHARACTERS.map(c=>charObjs[c.id].plane);
-const hit = raycaster.intersectObjects(planes)[0];
+const planes = CHARACTERS.flatMap(c=>{ const o=charObjs[c.id]; return o.model? [o.plane,o.model] : [o.plane]; });
+const hit = raycaster.intersectObjects(planes,true)[0];
 if (!hit) return;
 const id = hit.object.userData.charId;
 const ch = CHARACTERS.find(c=>c.id===id);
@@ -944,6 +1005,7 @@ document.getElementById('cfgModel').value=cfg.model;
 document.getElementById('cfgSens').value=prefs.sens;
 document.getElementById('sensVal').textContent='×'+Number(prefs.sens).toFixed(1);
 document.getElementById('cfgQuality').value=prefs.quality;
+document.getElementById('cfgCharMode').value=prefs.charMode==='sprite'?'sprite':'model';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
 document.getElementById('cfgTtsProvider').value=prefs.ttsProvider;
 document.getElementById('cfgVoiceLang').value=prefs.voiceLang==='ja'?'ja':'zh';
@@ -981,6 +1043,7 @@ localStorage.setItem('xyl3d_player',JSON.stringify(profile));
 loadAvatarTex();
 prefs.sens=parseFloat(document.getElementById('cfgSens').value)||1;
 prefs.quality=document.getElementById('cfgQuality').value;
+prefs.charMode=document.getElementById('cfgCharMode').value==='sprite'?'sprite':'model'; applyCharMode();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
 prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
 prefs.voiceLang=document.getElementById('cfgVoiceLang').value;
@@ -1310,6 +1373,9 @@ applyQuality();
 document.getElementById('cfgSens').addEventListener('input',e=>{
 document.getElementById('sensVal').textContent='×'+Number(e.target.value).toFixed(1);
 });
+document.getElementById('cfgCharMode').addEventListener('change',e=>{
+prefs.charMode=e.target.value==='sprite'?'sprite':'model'; savePrefs(); applyCharMode();
+});
 document.getElementById('btnVoiceTest').onclick=()=>{
 // 用当前表单值试听，并同步保存（试听什么样，对话就什么样）
 syncVoicePrefsFromForm();
@@ -1433,6 +1499,25 @@ const o=charObjs[ch.id];
 // Y 轴 billboard（脚底贴地固定，不做上下浮动）
 o.plane.rotation.y=Math.atan2(camera.position.x-ch.pos[0], camera.position.z-ch.pos[1]);
 o.plane.position.y=o.baseY;
+if (o.model){
+ // 真模型：平滑转身面向玩家，对话时说话手势、平时待机
+ const targetYaw=Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]);
+ let dy=targetYaw-o.model.rotation.y;
+ dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+ o.model.rotation.y+=dy*Math.min(1,dt*4);
+ if (o.mixer) o.mixer.update(dt);
+ // 脚尖外旋修正内八（mixer 每帧覆写骨骼姿态，故在 update 后叠加偏移）
+ if (o.footL && o.footR){
+   // 世界竖轴换算到脚骨本地轴再外旋（脚骨本地 Y 不是竖轴，直接绕 Y 无效）
+   const a=THREE.MathUtils.degToRad(window.__footOutDeg??FOOT_OUT_DEG);
+   for (const [foot,sign] of [[o.footL,1],[o.footR,-1]]){
+     const qw=new THREE.Quaternion(); foot.getWorldQuaternion(qw);
+     const axis=new THREE.Vector3(0,1,0).applyQuaternion(qw.invert()).normalize();
+     foot.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis,sign*a));
+   }
+ }
+ if (!window.__forceAnim) playModelAnim(o, talkingTo===ch.id? 'talk':'idle');
+}
 // 名字牌投影
 projV.set(ch.pos[0], (SPRITE_MODE==='local'?1.86:1.52), ch.pos[1]).project(camera);
 const behind=projV.z>1;
@@ -1451,7 +1536,7 @@ renderer.setSize(innerWidth,innerHeight);
 });
 
 // 调试/测试钩子
-window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs,
+window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt,

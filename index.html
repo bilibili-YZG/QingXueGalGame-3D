@@ -268,6 +268,11 @@
       <option value="mid">中（均衡）</option>
       <option value="low">低（流畅省电）</option>
     </select>
+    <label>人物表现</label>
+    <select id="cfgCharMode">
+      <option value="model">3D 模型（张宁远真模型，其余立绘）</option>
+      <option value="sprite">立绘（全部纸片人）</option>
+    </select>
     <div class="secTitle">🔊 AI 语音（角色开口说话）</div>
     <label>语音开关</label>
     <select id="cfgVoiceOn">
@@ -339,7 +344,7 @@ if (innerHeight>innerWidth) document.getElementById('rotateMask').style.display=
 addEventListener('resize',function(){document.getElementById('rotateMask').style.display=innerHeight>innerWidth?'flex':'none';});
 </script>
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
 <script type="module" src="js/main.js"></script>
 </body>
