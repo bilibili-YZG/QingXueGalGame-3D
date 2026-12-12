@@ -180,6 +180,7 @@ scene.add(zebra);
 
 /* ---- 建筑 ---- */
 const SHOPS = ['常家豆浆铺','学院路书店','便利店','面包房','文具店','奶茶店','眼镜店','花店','面馆','照相馆'];
+const shopSpots=[]; // {name,x,z} 供进店互动
 function buildingTexture(base, litRatio){
 return canvasTex(256,512,(g,w,h)=>{
 g.fillStyle=base; g.fillRect(0,0,w,h);
@@ -222,7 +223,7 @@ g.textAlign='center'; g.textBaseline='middle'; g.fillText(name,w/2,h/2+2);
 });
 const sign = new THREE.Mesh(new THREE.PlaneGeometry(depth*.86,1.05),
 new THREE.MeshBasicMaterial({map:signTex}));
-sign.position.set(side*7.36, 3.1, z+depth/2);
+sign.position.set(side*7.36, 3.1, z+depth/2); shopSpots.push({name,x:side*6.55,z:z+depth/2});
 sign.rotation.y = side<0? Math.PI/2: -Math.PI/2;
 scene.add(sign);
 // 店面玻璃（暖光）
@@ -264,7 +265,7 @@ gr.addColorStop(0,'rgba(255,214,150,.95)'); gr.addColorStop(.35,'rgba(255,180,10
 gr.addColorStop(1,'rgba(255,160,80,0)');
 g.fillStyle=gr; g.fillRect(0,0,128,128);
 });
-const lampBulbs=[], lampGlows=[], lampLights=[];
+const lampBulbs=[], lampGlows=[], lampLights=[], lampSpots=[], treeGroups=[];
 {
 const poleMat = new THREE.MeshStandardMaterial({color:0x2e2a3a, roughness:.6, metalness:.5});
 for (let z=-36; z<=36; z+=12) for (const s of [-1,1]){
@@ -279,24 +280,25 @@ bulb.position.set(-s*1.28,4.78,0); g.add(bulb); lampBulbs.push(bulb);
 const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex, transparent:true, depthWrite:false}));
 glow.scale.set(1.9,1.9,1); glow.position.copy(bulb.position); g.add(glow); lampGlows.push(glow);
 g.position.set(s*6.7,0.14,z + (s>0?6:0));
-scene.add(g);
+scene.add(g); lampSpots.push({x:s*6.7,z:z+(s>0?6:0),bulb,glow,on:true});
 }
 const trunkMat = new THREE.MeshStandardMaterial({color:0x4a3828, roughness:1});
 const leafMats = [0x4e6e4a,0x5d7a4c,0x6e7a45,0x7a6a45].map(c=>
 new THREE.MeshStandardMaterial({color:c, roughness:1, flatShading:true}));
-for (let z=-33; z<=36; z+=9) for (const s of [-1,1]){
-if (Math.abs(z-5)<4) continue;
+// 树位写死在两盏路灯正中间（路灯:左 z=-36..36/12,右错6），与路灯/豆浆铺桌椅/售货机全错开，防穿模
+const TREE_SPOTS={ '-1':[-30,-18,-6,6,18,30], '1':[-24,-12,12,24] }; // 右侧 z=0 是豆浆铺门口不种
+for (const s of [-1,1]) for (const z of TREE_SPOTS[String(s)]){
 const g=new THREE.Group();
-const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.1,7),trunkMat);
-trunk.position.y=1.05; trunk.castShadow=true; g.add(trunk);
+const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.17,3.0,7),trunkMat);
+trunk.position.y=1.5; trunk.castShadow=true; g.add(trunk); // 树干伸进树冠，杜绝悬空分离
 for(let i=0;i<4;i++){
-const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1.05-Math.random()*.35,1),
+const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1.08-Math.random()*.22,1),
 leafMats[(Math.random()*leafMats.length)|0]);
-blob.position.set((Math.random()-.5)*1.1, 2.5+Math.random()*1.1, (Math.random()-.5)*1.1);
+blob.position.set((Math.random()-.5)*.7, 2.55+Math.random()*.55, (Math.random()-.5)*.7); // 冠底压到树干上段并互相重叠
 blob.castShadow=true; g.add(blob);
 }
-g.position.set(s*6.55,0.14,z+(s>0?4.5:0));
-scene.add(g);
+g.position.set(s*6.7,0.14,z); g.userData={x:s*6.7,z,shake:0};
+scene.add(g); treeGroups.push(g);
 }
 }
 
@@ -326,7 +328,7 @@ gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128
 });
 const steamSprites=[];
 {
-const spots=[[6.65,1.02,-4.6],[6.65,1.02,1.8],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
+const spots=[[6.65,1.02,-5.4],[6.65,1.02,2.7],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
 for (let i=0;i<42;i++){
 const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0,depthWrite:false}));
 const base=spots[i%spots.length];
@@ -800,7 +802,7 @@ applyCharMode();
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[6.65,-4.6],[6.65,1.8],[6.85,-8.5]]; // 溜达选点避让
+const PROP_OBSTACLES=[[6.65,-5.4],[6.65,2.7],[6.85,-8.5]]; // 溜达选点避让
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
@@ -840,10 +842,10 @@ window.__propsReady=(window.__propsReady||0)+1;
 },undefined,err=>console.warn('道具模型加载失败',url,err));
 }
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
-loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-4.6,0.3],[6.65,1.8,-0.2]]);
+loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-5.4,0.3],[6.65,2.7,-0.2]]);
 loadProp('assets/models/soy-stool.glb',0.45,[
-[6.65,-5.35,0],[6.65,-3.85,2.8],[5.95,-4.6,1.2],
-[6.65,1.05,0.5],[6.65,2.55,3.1],[5.95,1.8,-1.0]]);
+[6.65,-6.15,0],[6.65,-4.65,2.8],[5.95,-5.4,1.2],
+[6.65,1.95,0.5],[6.65,3.45,3.1],[5.95,2.7,-1.0]]);
 // 售货机摆街边（豆浆铺同侧往南，贴店面朝马路）
 loadProp('assets/models/vending.glb',1.85,[[6.85,-8.5,-Math.PI/2]]);
 // 售货机发光面：夜晚橱窗透光（光晕+点光源，applyEnv 按路灯量调）
@@ -854,7 +856,10 @@ vendingLight.position.set(6.1,1.2,-8.5); scene.add(vendingLight);
 window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 
 /* ================= 街道小猫：随机行为（躺/撒娇伸懒腰/坐/走/叫） ================= */
-const cat={group:new THREE.Group(),pos:[5.2,6.5],state:'idle',t:3,target:null,yaw:0,mixer:null,actions:{},cur:null,ready:false};
+const cat={group:new THREE.Group(),pos:[5.2,6.5],state:'idle',t:3,target:null,yaw:0,mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0};
+let catAff=+(localStorage.getItem('xyl3d_cat_aff')||0);
+const catHeart=new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(128,128,g=>{g.font='92px serif';g.textAlign='center';g.fillText('💗',64,96);}),transparent:true,opacity:0,depthWrite:false}));
+catHeart.scale.set(0.42,0.42,1); scene.add(catHeart); let catHeartT=0;
 cat.group.position.set(cat.pos[0],0.14,cat.pos[1]); scene.add(cat.group);
 {
 const blob=new THREE.Mesh(new THREE.CircleGeometry(0.34,24),
@@ -874,16 +879,47 @@ const box=new THREE.Box3().setFromObject(m);
 const size=box.getSize(new THREE.Vector3());
 const sc=0.34/Math.max(size.y,0.001); // 站高约34cm
 m.scale.setScalar(sc);
-m.position.y=-box.min.y*sc;
+m.position.y=-box.min.y*sc+0.015; // 脚底贴地留1.5cm,动画下沉不陷地
 cat.group.add(m); cat.model=m;
 cat.mixer=new THREE.AnimationMixer(m);
 for (const clip of gltf.animations) cat.actions[clip.name]=cat.mixer.clipAction(clip);
 cat.ready=true; catPlay('cat_idle');
 window.__catReady=true;
 },undefined,err=>console.warn('猫模型加载失败',err));
+function catGroundY(){ return Math.abs(cat.pos[0])>3.6?0.14:0; }
+function catAvoid(){ // 推出桌椅/售货机/树/路灯/人物,防穿物体
+const obs=[...PROP_OBSTACLES,[6.85,-8.5]];
+for (const g of treeGroups) obs.push([g.userData.x,g.userData.z]);
+for (const l of lampSpots) obs.push([l.x,l.z]);
+for (const ch of CHARACTERS) obs.push(ch.pos);
+for (const [ox,oz] of obs){ const dx=cat.pos[0]-ox,dz=cat.pos[1]-oz,d=Math.hypot(dx,dz);
+if (d<0.55&&d>0.001){ cat.pos[0]=ox+dx/d*0.55; cat.pos[1]=oz+dz/d*0.55; } }
+cat.pos[0]=THREE.MathUtils.clamp(cat.pos[0],-6.5,6.5);
+cat.pos[1]=THREE.MathUtils.clamp(cat.pos[1],-34,34);
+}
 function updateCat(dt){
 if (!cat.ready) return;
 cat.mixer.update(dt);
+if (catHeartT>0){ catHeartT-=dt; catHeart.position.set(cat.pos[0],0.75+(1.6-catHeartT)*0.25,cat.pos[1]);
+catHeart.material.opacity=Math.min(1,catHeartT); } else catHeart.material.opacity=0;
+// 主角走近:看你/蹭过来/撒娇/叫唤(睡觉不吵醒,除非摸它)
+const dpCat=started?Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1]):99;
+if (started && dpCat<3.4 && cat.state!=='sleep'){
+const want=Math.atan2(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1]);
+let dy=want-cat.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+cat.yaw+=dy*Math.min(1,dt*5); // 转头看你
+cat.meowT-=dt;
+if (dpCat>0.95 && cat.state!=='pet' && cat.state!=='feed'){
+cat.state='come'; catPlay('Walking');
+cat.pos[0]+=Math.sin(cat.yaw)*0.85*dt; cat.pos[1]+=Math.cos(cat.yaw)*0.85*dt; // 蹭过来
+} else if (cat.state==='come'){ cat.state='sajiao'; cat.t=3; catPlay('cat_sajiao');
+playSfx('cat',0.8,1.05); }
+if (cat.meowT<=0 && dpCat<2.2){ cat.meowT=4+Math.random()*5; playSfx('cat',0.55,0.98+Math.random()*0.15); }
+catAvoid(); cat.group.position.set(cat.pos[0],catGroundY(),cat.pos[1]);
+if (cat.model) cat.model.rotation.y=cat.yaw;
+if (cat.state==='pet'||cat.state==='feed'){ cat.t-=dt; if(cat.t<=0){cat.state='sajiao';cat.t=3;catPlay('cat_sajiao');} }
+return;
+}
 cat.t-=dt;
 if (cat.state==='walk'&&cat.target){
 const dx=cat.target[0]-cat.pos[0],dz=cat.target[1]-cat.pos[1],d=Math.hypot(dx,dz);
@@ -907,7 +943,7 @@ const dp=Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1]);
 if (started&&dp<18) playSfx('cat',Math.max(0.12,0.85-dp*0.04),0.95+Math.random()*0.12);
 } else { cat.state='idle'; catPlay(Math.random()<0.5?'cat_idle':'cat_idle1'); cat.t=3+Math.random()*7; }
 }
-cat.group.position.set(cat.pos[0],0.14,cat.pos[1]);
+catAvoid(); cat.group.position.set(cat.pos[0],catGroundY(),cat.pos[1]);
 if (cat.model) cat.model.rotation.y=cat.yaw;
 }
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
@@ -964,16 +1000,14 @@ document.addEventListener('click',e=>{ if (e.target.closest&&e.target.closest('b
 const keys = {};
 addEventListener('keydown',e=>{
 if (e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.tagName==='TEXTAREA') return;
+// 游戏按键全拦默认行为,防蹲下(Ctrl兼容)+移动触发浏览器快捷键/滚动/查找等
+// 注:Ctrl+W等系统级快捷键浏览器不给拦,所以潜行主推C键,Ctrl仅兼容
+if (started && ['KeyW','KeyA','KeyS','KeyD','KeyE','KeyF','KeyC','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)) e.preventDefault();
 keys[e.code]=true;
 if (e.code==='Space'){ e.preventDefault(); if (!e.repeat) tryJump(); }
 if (e.code==='KeyC' && started && !e.repeat) crouchToggle=!crouchToggle;
-if (e.code==='KeyE' && started &&!talkingTo){
-const near = nearestChar(3.4);
-if (near) openDialog(near);
-else if (Math.hypot(player.pos.x-6.85,player.pos.z+8.5)<2.4){
-playSfx('vending',1); setTimeout(()=>playSfx('land',0.7,0.8),450);
-toast('🥤 售货机哐当一声，掉出一罐饮料');}
-}
+if (e.code==='KeyE' && started &&!talkingTo && !e.repeat) doInteract();
+if (e.code==='KeyF' && started &&!talkingTo && !e.repeat) feedCat();
 if (e.code==='Escape' && talkingTo) closeDialog();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
@@ -1083,6 +1117,9 @@ const raycaster = new THREE.Raycaster();
 function clickChar(cx,cy){
 const ndc = new THREE.Vector2(cx/innerWidth*2-1, -(cy/innerHeight)*2+1);
 raycaster.setFromCamera(ndc, camera);
+if (cat.model && raycaster.intersectObject(cat.model,true)[0]){
+if (Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1])<=2.6) petCat();
+else toast('走近一点再摸小猫吧'); return; }
 const planes = CHARACTERS.flatMap(c=>{ const o=charObjs[c.id]; return o.model? [o.plane,o.model] : [o.plane]; });
 const hit = raycaster.intersectObjects(planes,true)[0];
 if (!hit) return;
@@ -1098,6 +1135,102 @@ const t=document.getElementById('toast');
 t.textContent=msg; t.style.display='block';
 clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2400);
 }
+/* ================= 场景互动:E键提示/摸猫喂猫/售货机/坐下/摇树/路灯/进店买礼物 ================= */
+let sitting=null;
+let gift=JSON.parse(localStorage.getItem('xyl3d_gift')||'null');
+const interactTip=document.createElement('div');
+interactTip.style.cssText='position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 18px;font-size:14px;z-index:18;display:none;pointer-events:none;white-space:nowrap';
+document.body.appendChild(interactTip);
+const drinkCan=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.13,14),
+new THREE.MeshStandardMaterial({color:0xe04a5a,roughness:0.35,metalness:0.5}));
+drinkCan.visible=false; drinkCan.castShadow=true; scene.add(drinkCan); let canT=0;
+const STOOL_SPOTS=[[6.65,-6.15],[6.65,-4.65],[5.95,-5.4],[6.65,1.95],[6.65,3.45],[5.95,2.7]];
+const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆'};
+function nearestInteract(){
+if (!started||talkingTo) return null;
+const cands=[];
+const near=nearestChar(3.4);
+if (near){ const ch=CHARACTERS.find(c=>c.id===near);
+cands.push({kind:'char',id:near,d:Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]),label:`E 和${ch.name}说话`}); }
+const dCat=Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1]);
+if (cat.ready&&dCat<2.4) cands.push({kind:'cat',d:dCat*0.8,label:'E 摸小猫 · F 喂香肠🌭'});
+const dVend=Math.hypot(player.pos.x-6.85,player.pos.z+8.5);
+if (dVend<2.4) cands.push({kind:'vending',d:dVend,label:'E 售货机买饮料🥤'});
+for (const [x,z] of STOOL_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
+if (d<1.5) cands.push({kind:'sit',x,z,d:d+0.4,label:sitting?'E 站起来':'E 坐在豆浆凳子上'}); }
+for (const g of treeGroups){ const d=Math.hypot(player.pos.x-g.userData.x,player.pos.z-g.userData.z);
+if (d<1.9) cands.push({kind:'tree',g,d:d+0.6,label:'E 摇一摇树🌸'}); }
+for (const l of lampSpots){ const d=Math.hypot(player.pos.x-l.x,player.pos.z-l.z);
+if (d<1.7) cands.push({kind:'lamp',l,d:d+0.8,label:l.on?'E 关掉这盏路灯':'E 打开这盏路灯'}); }
+for (const sp of shopSpots){ const d=Math.hypot(player.pos.x-sp.x,player.pos.z-sp.z);
+if (d<2.3&&SHOP_ITEMS[sp.name]) cands.push({kind:'shop',sp,d:d+0.5,label:`E 进${sp.name}买${SHOP_ITEMS[sp.name]}（送礼）`}); }
+cands.sort((a,b)=>a.d-b.d); return cands[0]||null;
+}
+let lastTipLabel=null;
+function updateInteractTip(){
+const it=nearestInteract();
+const label=it?it.label:null;
+if (label!==lastTipLabel){ lastTipLabel=label; // 只在变化时写DOM,免每帧布局
+interactTip.style.display=label?'block':'none';
+if (label) interactTip.textContent=label; }
+window.__interact=it?it.kind:null;
+}
+function petCat(){
+cat.state='pet'; cat.t=2.6; catPlay('cat_sajiao'); catHeartT=1.6;
+catAff++; localStorage.setItem('xyl3d_cat_aff',catAff); renderAff();
+playSfx('cat',0.9,1.12); setTimeout(()=>playSfx('cat',0.6,1.25),500); // 呼噜感:高音短叫
+toast(`🐱 你摸了摸小猫，它蹭你的手心，好感 ${catAff}`);
+}
+function feedCat(){
+if (!started||talkingTo||feedState) return;
+if (Math.hypot(player.pos.x-cat.pos[0],player.pos.z-cat.pos[1])>2.6){ toast('走近小猫再喂香肠吧'); return; }
+feedState={id:'cat',t0:performance.now()}; cat.state='feed'; cat.t=3.2; catPlay('cat_idle1'); catHeartT=1.6;
+catAff+=2; localStorage.setItem('xyl3d_cat_aff',catAff); renderAff();
+[700,1250,1800].forEach(ms=>setTimeout(()=>playSfx('chew',0.8,1.15+Math.random()*0.2),ms));
+toast(`🌭 小猫叼走香肠吃得呼噜呼噜，好感 ${catAff}`);
+}
+function doInteract(){
+const it=nearestInteract(); if(!it) return;
+if (it.kind==='char') openDialog(it.id);
+else if (it.kind==='cat') petCat();
+else if (it.kind==='vending'){ playSfx('vending',1); canT=1.6; drinkCan.visible=true;
+drinkCan.position.set(6.45,0.85,-8.5); setTimeout(()=>playSfx('land',0.7,0.8),500);
+toast('🥤 售货机哐当一声，掉出一罐饮料，你咕咚喝了'); }
+else if (it.kind==='sit'){ if (sitting){ sitting=null; toast('你站了起来'); }
+else { sitting={x:it.x,z:it.z}; player.pos.x=it.x; player.pos.z=it.z;
+toast('🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); } }
+else if (it.kind==='tree'){ it.g.userData.shake=1.2; playSfx('land',0.25,1.6);
+const a=sakuraPts.geometry.attributes.position; // 摇落一蓬樱花
+for(let i=0;i<70;i++){ a.setXYZ(i,it.g.userData.x+(Math.random()-.5)*1.8,2.6+Math.random()*1.2,it.g.userData.z+(Math.random()-.5)*1.8); }
+a.needsUpdate=true; toast('🌸 哗啦啦，樱花落了你一头'); }
+else if (it.kind==='lamp'){ it.l.on=!it.l.on;
+it.l.bulb.material.color.set(it.l.on?0xffe2ae:0x555566);
+it.l.glow.material.opacity=it.l.on?0.9:0; playSfx('click',0.9,0.7);
+toast(it.l.on?'💡 路灯亮了':'🌙 路灯灭了'); }
+else if (it.kind==='shop'){ gift={item:SHOP_ITEMS[it.sp.name],shop:it.sp.name};
+localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); playSfx('dialog',0.8);
+toast(`🎁 在${it.sp.name}买了${gift.item}，对话时点「送礼物」送给她`); }
+}
+function updateInteractAnims(dt){
+for (const g of treeGroups) if (g.userData.shake>0){ g.userData.shake-=dt;
+g.rotation.z=Math.sin(g.userData.shake*22)*0.03*Math.max(0,g.userData.shake); }
+else g.rotation.z=0;
+if (canT>0){ canT-=dt; // 饮料罐掉出弹跳
+const k=1.6-canT; drinkCan.position.y=k<0.5? 0.85-k*1.3 : 0.2+Math.abs(Math.sin((k-0.5)*9))*0.12*Math.max(0,1.1-k);
+drinkCan.rotation.z=k*4; if(canT<=0) drinkCan.visible=false; }
+// 喂猫香肠动画(角色版在人物循环里)
+if (feedState&&feedState.id==='cat'){
+const ft=(performance.now()-feedState.t0)/1000;
+if (ft>3.4){ feedState=null; sausage.visible=false; }
+else{ sausage.visible=true;
+const mouth=new THREE.Vector3(cat.pos[0]+Math.sin(cat.yaw)*0.22,0.32,cat.pos[1]+Math.cos(cat.yaw)*0.22);
+const hand=camera.position.clone(); hand.y-=0.28;
+const k=ft<0.7?ft/0.7:ft>2.7?Math.max(0,1-(ft-2.7)/0.7):1, ease=k*k*(3-2*k);
+sausage.position.lerpVectors(hand,mouth,ease);
+if (ft>=0.7&&ft<=2.7) sausage.position.y+=Math.abs(Math.sin(ft*9))*0.01;
+sausage.lookAt(mouth.x+Math.sin(cat.yaw),mouth.y,mouth.z+Math.cos(cat.yaw)); sausage.rotateX(Math.PI/2); }
+}
+}
 
 let bobT=0;
 function updatePlayer(dt){
@@ -1110,7 +1243,7 @@ if (keys.KeyD||keys.ArrowRight) s+=1;
 f += -joyVec.y; s += joyVec.x;
 const len=Math.hypot(f,s); if(len>1){f/=len;s/=len;}
 const moving = Math.abs(f)+Math.abs(s)>0.05;
-// 蹲下：C 切换 / Ctrl 按住 / 手机按钮切换
+// 蹲下(潜行)：C 切换为主推 / Ctrl 按住兼容(Ctrl+W拦不住,说明里已提示) / 手机按钮切换
 const crouching = crouchToggle || keys.ControlLeft || keys.ControlRight;
 crouchAmt += ((crouching?1:0)-crouchAmt)*Math.min(1,dt*10);
 // 奔跑与体力
@@ -1145,7 +1278,8 @@ jumpY += jumpVy*dt;
 if (jumpY<=0){ jumpY=0; jumpVy=0; grounded=true; playSfx('land',0.8); }
 }
 const gy=groundY(player.pos.x);
-const eyeY=gy + (EYE_H-0.57*crouchAmt) + jumpY;
+if (sitting && moving){ sitting=null; toast('你站了起来'); }
+const eyeY=sitting? 0.14+0.98 : gy + (EYE_H-0.57*crouchAmt) + jumpY;
 const bobPrev=bobT;
 bobT += dt*(moving&&grounded?speed*1.7:0);
 if (moving&&grounded&&started&&Math.floor(bobPrev/Math.PI)!==Math.floor(bobT/Math.PI))
@@ -1172,8 +1306,8 @@ for (const ch of CHARACTERS){
 const row=document.createElement('div'); row.className='affRow';
 row.innerHTML=`<span class="dot" style="background:${ch.color}"></span>
 <span class="who">${ch.name}</span><span>💗</span>
-<span class="bar"><i style="width:${aff[ch.id]}%"></i></span>
-<span class="val">${aff[ch.id]}</span>`;
+<span class="bar"><i style="width:${aff[ch.id]??10}%"></i></span>
+<span class="val">${aff[ch.id]??10}</span>`;
 if (changedId===ch.id && delta){
 const f=document.createElement('span'); f.className='affFloat';
 f.textContent=(delta>0?'+':'')+delta;
@@ -1182,6 +1316,9 @@ row.appendChild(f);
 }
 rows.appendChild(row);
 }
+const crow=document.createElement('div'); crow.className='affRow';
+crow.innerHTML=`<span class="dot" style="background:#f0a35e"></span><span class="who">小猫</span><span>🐱</span><span class="bar"><i style="width:${Math.min(100,catAff*4)}%"></i></span><span class="val">${catAff}</span>`;
+rows.appendChild(crow);
 }
 function addAff(id, delta){
 delta = Math.round(THREE.MathUtils.clamp(delta||0,-5,8));
@@ -1370,6 +1507,15 @@ else if (talkingTo===id) histories[id].push({role:'user',content:'（玩家喂�
 },2800);
 }
 document.getElementById('btnFeed').onclick=feedSausage;
+document.getElementById('btnGift').onclick=()=>{
+if (!talkingTo||busy) return;
+if (!gift){ toast('🎁 还没买礼物，去书店/奶茶店门口按 E 买'); return; }
+const id=talkingTo,ch=CHARACTERS.find(c=>c.id===id),item=gift.item;
+gift=null; localStorage.removeItem('xyl3d_gift');
+setExpr(id,'hap'); addAff(id,3); pushLog(profile.name,'（送给'+ch.name+item+'）');
+toast('🎁 送出'+item+'，好感+3');
+askAI(id,'（玩家刚刚送了你'+item+'。开心地收下，自然地回应这份礼物）');
+};
 
 let lineSeq=0, waitingVoice=false, currentPresent=null;
 function showLine(line){
@@ -2155,7 +2301,7 @@ for (const c2 of CHARACTERS) if (c2!==ch && Math.hypot(x-c2.pos[0],z-c2.pos[1])<
 for (const ob of PROP_OBSTACLES) if (Math.hypot(x-ob[0],z-ob[1])<1.15) clash=true; // 避开豆浆铺桌椅
 if (!clash) return [x,z];
 }
-return [o.roam.home[0],o.roam.home[1]];
+return null; // 选不到就原地歇着,别往脚边目标打转
 }
 // 返回本帧状态：'walk' 正在溜达 / 'idle' 停下（待机或面对玩家）
 function updateRoam(o,ch,dt){
@@ -2165,7 +2311,7 @@ const mustStop = talkingTo===ch.id || (started && distPlayer<ROAM.nearStop);
 if (mustStop){ r.state='pause'; r.t=Math.max(r.t,1.2); return 'idle'; }
 r.t-=dt;
 if (r.state==='pause'){
-if (r.t<=0){ r.target=pickRoamTarget(o,ch); r.state='walk'; r.speedK=0.78+Math.random()*0.42; }
+if (r.t<=0){ r.target=pickRoamTarget(o,ch); if(!r.target){r.t=2+Math.random()*3; return 'idle';} r.state='walk'; r.walkT=0; r.speedK=0.78+Math.random()*0.42; }
 else return 'idle';
 }
 if (r.state==='walk' && r.target){
@@ -2173,9 +2319,11 @@ const dx=r.target[0]-ch.pos[0], dz=r.target[1]-ch.pos[1];
 const dist=Math.hypot(dx,dz);
 if (dist<0.25){ r.state='pause'; r.t=Math.random()<0.18? 9+Math.random()*8 : 1.5+Math.random()*6.5; r.target=null; return 'idle'; }
 if (Math.random()<dt*0.03){ r.state='pause'; r.t=1+Math.random()*3.5; return 'idle'; } // 走一半随机停下发呆
+r.walkT=(r.walkT||0)+dt;
+if (r.walkT>16){ r.state='pause'; r.t=2+Math.random()*4; r.target=null; return 'idle'; } // 卡住超时放弃,防原地打转
 const wantYaw=Math.atan2(dx,dz);
 let dy=wantYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
-r.yaw+=dy*Math.min(1,dt*3.2);
+const turnCap=2.0*dt; r.yaw+=THREE.MathUtils.clamp(dy,-turnCap,turnCap); // 转速封顶不甩头
 // 转向没对准时先慢走，避免横着滑
 const speed=(o.model&&prefs.charMode!=='sprite'?ROAM.modelSpeed:ROAM.spriteSpeed)
 *Math.max(0.25,Math.cos(dy))*r.speedK;
@@ -2198,7 +2346,7 @@ if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
-updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt);
+updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt); updateInteractTip(); updateInteractAnims(dt);
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
@@ -2216,11 +2364,14 @@ o.plane.rotation.z=Math.sin(o.roam.stepPhase)*0.022;
 } else { o.plane.position.y=o.baseY; o.plane.rotation.z=0; }
 if (o.model){
  // 真模型：溜达时朝移动方向，停下/对话时平滑转身面向玩家
- const facePlayer = talkingTo===ch.id || roamState!=='walk';
+ // 只在对话/走近时面对玩家;远处停下保持朝向,绝不追着玩家原地转圈
+ const dP=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+ const facePlayer = talkingTo===ch.id || (started && dP<3.4);
  const targetYaw=window.__faceYaw??(facePlayer? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw);
  let dy=targetYaw-o.model.rotation.y;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
- o.model.rotation.y+=dy*Math.min(1,dt*4);
+ if (Math.abs(dy)>0.015) o.model.rotation.y+=THREE.MathUtils.clamp(dy,-2.0*dt,2.0*dt);
+ if (facePlayer) o.roam.yaw=o.model.rotation.y; // 同步溜达朝向,起步不猛转
  // 随机小动作：停下时偶尔歪头/左右张望/小幅蹦一下，别整齐划一
  if (roamState!=='walk' && talkingTo!==ch.id){
    o.microT=(o.microT??(2+Math.random()*7))-dt;
@@ -2425,7 +2576,7 @@ syncViewport();
 window.__game={player, aff, prefs, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
-get profile(){return profile;}, systemPrompt,
+get profile(){return profile;}, systemPrompt, cat, petCat, feedCat, doInteract, nearestInteract, get catAff(){return catAff;}, get sitting(){return sitting;}, get gift(){return gift;}, shopSpots, treeGroups, lampSpots,
 get viewMode(){return viewMode;}, tryJump,
 get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
