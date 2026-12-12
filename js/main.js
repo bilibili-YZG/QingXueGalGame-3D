@@ -34,7 +34,7 @@ JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:'',ctrx:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''}, prefs.voices||{});
@@ -512,7 +512,7 @@ scene.add(group);
 // 名字牌
 const plate = document.createElement('div');
 plate.className='nameplate';
-plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">按 E 对话</span>`;
+plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">${IS_TOUCH?'点互动键对话':'按 E 对话'}</span>`;
 document.body.appendChild(plate);
 const bubble=document.createElement('div');
 bubble.className='emobubble';
@@ -894,10 +894,27 @@ window.__propsReady=(window.__propsReady||0)+1;
 },undefined,err=>console.warn('道具模型加载失败',url,err));
 }
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
+// 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
 loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-5.4,0.3],[6.65,2.7,-0.2]]);
-loadProp('assets/models/soy-stool.glb',0.45,[
+loadProp('assets/models/stool.glb',0.45,[
 [6.65,-6.15,0],[6.65,-4.65,2.8],[5.95,-5.4,1.2],
 [6.65,1.95,0.5],[6.65,3.45,3.1],[5.95,2.7,-1.0]]);
+for (const tz of [-5.4,2.7]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
+const bowl=new THREE.Group();
+const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.05,0.055,20,1,true),
+new THREE.MeshStandardMaterial({color:0xf6f2ea,roughness:0.35,side:THREE.DoubleSide}));
+cup.position.y=0.028; cup.castShadow=true; bowl.add(cup);
+const rim=new THREE.Mesh(new THREE.TorusGeometry(0.085,0.006,8,24),
+new THREE.MeshStandardMaterial({color:0x4a6fb5,roughness:0.4}));
+rim.rotation.x=Math.PI/2; rim.position.y=0.055; bowl.add(rim);
+const soy=new THREE.Mesh(new THREE.CircleGeometry(0.078,20),
+new THREE.MeshStandardMaterial({color:0xf3e5c8,roughness:0.25}));
+soy.rotation.x=-Math.PI/2; soy.position.y=0.05; bowl.add(soy);
+const foot=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.012,16),
+new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:0.4}));
+foot.position.y=0.006; bowl.add(foot);
+bowl.position.set(6.5,0.14+0.78,tz+0.12); scene.add(bowl);
+}
 // 售货机摆街边（豆浆铺同侧往南，贴店面朝马路）
 loadProp('assets/models/vending.glb',1.85,[[6.85,-8.5,-Math.PI/2]]);
 // 售货机发光面：夜晚橱窗透光（光晕+点光源，applyEnv 按路灯量调）
@@ -912,7 +929,7 @@ window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 const bike={group:new THREE.Group(),pos:[-6.8,-15],ready:false};
 let riding=false;
 bike.group.position.set(bike.pos[0],0.14,bike.pos[1]);
-bike.group.rotation.y=Math.PI/2; // 车身长轴贴墙沿街，不挡人行道
+bike.group.rotation.y=-Math.PI/2; // 车头(花篮端,模型本地-X)朝-Z沿街贴墙停放,不挡人行道
 scene.add(bike.group);
 {
 const blob=new THREE.Mesh(new THREE.CircleGeometry(0.95,24),
@@ -955,15 +972,17 @@ if (!bike.ready) return;
 if (riding){
 bike.pos=[player.pos.x,player.pos.z];
 bike.group.position.set(player.pos.x,groundY(player.pos.x),player.pos.z);
-bike.group.rotation.y=player.yaw+Math.PI/2;
+bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 bike.group.rotation.z=Math.sin(performance.now()*0.008)*0.012; // 骑行轻晃
 } else bike.group.rotation.z=0.045; // 停放微靠墙倾斜
 }
 
 /* ================= 街道猫咪:橘猫 + 豆皮(布偶猫,模型待用户传 doupi.glb) ================= */
-function makeCat(id,name,pos,modelUrl,affKey){
+function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift){
+  // yawOff:模型自身朝向与移动方向的偏差(实测头骨相对胯骨:橘猫约-19°/豆皮约-71°,不补就横着走头歪着)
+  // lift:动画姿势脚骨低于地面(实测橘猫约0.10/豆皮约0.25,不抬脚陷地里)
   const c={id,name,group:new THREE.Group(),pos,state:'idle',t:3+Math.random()*4,target:null,yaw:0,
-    mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,
+    mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,yawOff:yawOff||0,lift:lift||0,baseY:0,
     aff:+(localStorage.getItem(affKey)||0),affKey};
   c.heart=new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(128,128,g=>{g.font='92px serif';g.textAlign='center';g.fillText('💗',64,96);}),transparent:true,opacity:0,depthWrite:false}));
   c.heart.scale.set(0.42,0.42,1); scene.add(c.heart);
@@ -978,7 +997,9 @@ function makeCat(id,name,pos,modelUrl,affKey){
     const size=box.getSize(new THREE.Vector3());
     const sc=0.34/Math.max(size.y,0.001);
     m.scale.setScalar(sc);
-    m.position.y=-box.min.y*sc+0.015;
+    c.baseY=-box.min.y*sc+0.015;
+    m.position.y=c.baseY+c.lift; // 抬到脚掌贴地,别陷进地面
+    m.rotation.y=c.yaw+c.yawOff;
     c.group.add(m); c.model=m;
     c.mixer=new THREE.AnimationMixer(m);
     for (const clip of gltf.animations) c.actions[clip.name]=c.mixer.clipAction(clip);
@@ -987,8 +1008,8 @@ function makeCat(id,name,pos,modelUrl,affKey){
   },undefined,err=>console.warn(name+'模型未到/加载失败(预留逻辑)',modelUrl));
   return c;
 }
-const cat=makeCat('cat','小猫',[5.2,6.5],'assets/models/cat.glb','xyl3d_cat_aff');
-const doupi=makeCat('doupi','豆皮',[-5.2,-4.5],'assets/models/doupi.glb','xyl3d_doupi_aff');
+const cat=makeCat('cat','小猫',[5.2,6.5],'assets/models/cat.glb','xyl3d_cat_aff',19*Math.PI/180,0.10);
+const doupi=makeCat('doupi','豆皮',[-5.2,-4.5],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.25);
 const cats=[cat,doupi];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
 function nearestCat(maxDist){
@@ -1040,7 +1061,7 @@ c.pos[0]+=Math.sin(c.yaw)*0.85*dt; c.pos[1]+=Math.cos(c.yaw)*0.85*dt; // 蹭过�
 playSfx('cat',0.8,1.05); }
 if (c.meowT<=0 && dpCat<2.2){ c.meowT=4+Math.random()*5; playSfx('cat',0.55,0.98+Math.random()*0.15); }
 catAvoid(c); c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]);
-if (c.model) c.model.rotation.y=c.yaw;
+if (c.model) c.model.rotation.y=c.yaw+c.yawOff; // 头正朝移动方向
 if (c.state==='pet'||c.state==='feed'){ c.t-=dt; if(c.t<=0){c.state='sajiao';c.t=3;catPlay(c,'cat_sajiao');} }
 return;
 }
@@ -1068,7 +1089,7 @@ if (started&&dp<18) playSfx('cat',Math.max(0.12,0.85-dp*0.04),0.95+Math.random()
 } else { c.state='idle'; catPlay(c,Math.random()<0.5?'cat_idle':'cat_idle1'); c.t=3+Math.random()*7; }
 }
 catAvoid(c); c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]);
-if (c.model) c.model.rotation.y=c.yaw;
+if (c.model) c.model.rotation.y=c.yaw+c.yawOff; // 头正朝移动方向
 }
 function updateCat(dt){ for (const c of cats) updateOneCat(c,dt); }
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
@@ -1268,6 +1289,15 @@ document.getElementById('joy').style.display=(started&&on)?'':'none';
 if (!on){ joyVec.x=joyVec.y=0;
 document.getElementById('joyKnob').style.transform='translate(-50%,-50%)'; }
 }
+// 对话框位置(设置里选上/中/下,默认上方别挡脸,存 prefs 即时生效)
+function applyDlgPos(){
+const pos=['top','mid','bottom'].includes(prefs.dlgPos)?prefs.dlgPos:'top';
+const d=document.getElementById('dialog');
+d.classList.remove('pos-top','pos-mid','pos-bottom'); d.classList.add('pos-'+pos);
+document.body.classList.remove('dlgpos-top','dlgpos-mid','dlgpos-bottom');
+document.body.classList.add('dlgpos-'+pos);
+}
+applyDlgPos();
 function nearestChar(maxDist){
 let best=null, bd=maxDist;
 for (const ch of CHARACTERS){
@@ -1334,12 +1364,28 @@ if (d<2.3&&SHOP_ITEMS[sp.name]) cands.push({kind:'shop',sp,d:d+0.5,label:`E 进$
 cands.sort((a,b)=>a.d-b.d); return cands[0]||null;
 }
 let lastTipLabel=null;
+// 手机互动键(=E)/香肠键(=F,骑车时变铃铛=B):靠近可互动物时高亮+按钮字随目标变,点按触发
+const btnInteract=document.getElementById('btnInteract'), btnFeedCat=document.getElementById('btnFeedCat');
+const INTERACT_BTN_LABEL={char:'💬<br>说话',cat:'🐱<br>摸猫',vending:'🥤<br>买饮料',sit:'🪑<br>坐下',
+tree:'🌸<br>摇树',lamp:'💡<br>路灯',shop:'🎁<br>进店',bike:'🚲<br>上车',bikeOff:'🚲<br>下车'};
+let lastBtnState='';
+function updateTouchBtns(it){
+const feedReady=riding||!!nearestCat(2.6);
+const state=(it?it.kind+(it.kind==='sit'&&sitting?'-stand':''):'none')+'|'+(riding?'bell':feedReady?'feed':'dim');
+if (state===lastBtnState) return; lastBtnState=state; // 只在变化时写DOM
+btnInteract.innerHTML=it?(it.kind==='sit'&&sitting?'🧍<br>站起':INTERACT_BTN_LABEL[it.kind]||'互动'):'互动';
+btnInteract.classList.toggle('ready',!!it);
+btnFeedCat.innerHTML=riding?'🔔<br>铃铛':'🌭<br>香肠';
+btnFeedCat.classList.toggle('ready',feedReady);
+}
 function updateInteractTip(){
 const it=nearestInteract();
-const label=it?it.label:null;
+let label=it?it.label:null;
+if (label&&IS_TOUCH) label=label.replace(/^E /,'点互动键 ').replace(' · F ',' · 点香肠键 ').replace(' · B ',' · 点铃铛键 ');
 if (label!==lastTipLabel){ lastTipLabel=label; // 只在变化时写DOM,免每帧布局
 interactTip.style.display=label?'block':'none';
 if (label) interactTip.textContent=label; }
+updateTouchBtns(it);
 window.__interact=it?it.kind:null;
 }
 function petCat(c){
@@ -1377,15 +1423,16 @@ it.l.bulb.material.color.set(it.l.on?0xffe2ae:0x555566);
 it.l.glow.material.opacity=it.l.on?0.9:0; playSfx('click',0.9,0.7);
 toast(it.l.on?'💡 路灯亮了':'🌙 路灯灭了'); }
 else if (it.kind==='bike'){ riding=true; sitting=null; crouchToggle=false; ringBell();
-toast('🚲 骑上自行车！移动加速，B 按铃铛，E 下车'); }
+toast(IS_TOUCH?'🚲 骑上自行车！移动加速，点铃铛键按铃，点互动键下车':'🚲 骑上自行车！移动加速，B 按铃铛，E 下车'); }
 else if (it.kind==='bikeOff'){ riding=false;
 bike.pos=[player.pos.x+Math.cos(player.yaw)*0.9,player.pos.z-Math.sin(player.yaw)*0.9];
 bike.group.position.set(bike.pos[0],groundY(bike.pos[0]),bike.pos[1]);
-bike.group.rotation.y=player.yaw+Math.PI/2;
+bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 playSfx('land',0.5,0.9); toast('🚲 下车了，自行车停在这儿'); }
 else if (it.kind==='shop'){ gift={item:SHOP_ITEMS[it.sp.name],shop:it.sp.name};
 localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); playSfx('dialog',0.8);
 toast(`🎁 在${it.sp.name}买了${gift.item}，对话时点「送礼物」送给她`); }
+updateInteractTip(); // 立刻刷新提示/手机按钮字(上车变下车/铃铛),不等下一帧
 }
 function updateInteractAnims(dt){
 for (const g of treeGroups) if (g.userData.shake>0){ g.userData.shake-=dt;
@@ -1655,12 +1702,14 @@ function openDialog(id){
 unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
 talkingTo=id; playSfx('dialog',0.8);
+document.body.classList.add('talking'); // 收起手机动作按钮组,别挡对话框
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
 preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr); applyFaceTex(charObjs[id]);
 // 面向她
 player.yaw = Math.atan2(-(ch.pos[0]-player.pos.x), -(ch.pos[1]-player.pos.z));
-player.pitch = -0.03;
+// 视角让开对话框:框在上方就抬头把她的脸让到框下方,框在下方就低头把脸让到框上方
+player.pitch = prefs.dlgPos==='bottom'? -0.16 : prefs.dlgPos==='mid'? -0.03 : 0.20;
 const first = histories[id].length===0;
 askAI(id, first
 ? `（这是玩家第一次走近你。当前好感度 ${aff[id]}/100。主动打个招呼、自我介绍一下，开启一个话题）`
@@ -1670,6 +1719,7 @@ function closeDialog(){
 lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 const _prevTalk=talkingTo; talkingTo=null; lineQueue=[]; currentOptions=null;
+document.body.classList.remove('talking');
 if (_prevTalk && charObjs[_prevTalk]) applyFaceTex(charObjs[_prevTalk]);
 dlg.style.display='none'; optsBox.style.display='none';
 dlgAvatarEl.style.display='none';
@@ -1699,7 +1749,7 @@ else if (talkingTo===id) histories[id].push({role:'user',content:'（玩家喂�
 document.getElementById('btnFeed').onclick=feedSausage;
 document.getElementById('btnGift').onclick=()=>{
 if (!talkingTo||busy) return;
-if (!gift){ toast('🎁 还没买礼物，去书店/奶茶店门口按 E 买'); return; }
+if (!gift){ toast(IS_TOUCH?'🎁 还没买礼物，去书店/奶茶店门口点互动键买':'🎁 还没买礼物，去书店/奶茶店门口按 E 买'); return; }
 const id=talkingTo,ch=CHARACTERS.find(c=>c.id===id),item=gift.item;
 gift=null; localStorage.removeItem('xyl3d_gift');
 setExpr(id,'hap'); addAff(id,3); pushLog(profile.name,'（送给'+ch.name+item+'）');
@@ -1962,6 +2012,7 @@ document.getElementById('cfgTimeOfDay').value=ENV_PRESETS[prefs.timeOfDay]?prefs
 document.getElementById('cfgWeather').value=['rain','snow'].includes(prefs.weather)?prefs.weather:'clear';
 document.getElementById('cfgJoyOn').value=prefs.joyOn===false?'off':'on';
 document.getElementById('cfgNameOn').value=prefs.nameOn===false?'off':'on';
+document.getElementById('cfgDlgPos').value=['top','mid','bottom'].includes(prefs.dlgPos)?prefs.dlgPos:'top';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
 document.getElementById('cfgSfxOn').value=prefs.sfxOn?'on':'off';
 document.getElementById('cfgSfxVol').value=Math.round((prefs.sfxVol??0.7)*100);
@@ -2008,6 +2059,7 @@ prefs.timeOfDay=document.getElementById('cfgTimeOfDay').value;
 prefs.weather=document.getElementById('cfgWeather').value; applyEnv();
 prefs.joyOn=document.getElementById('cfgJoyOn').value!=='off'; applyJoy();
 prefs.nameOn=document.getElementById('cfgNameOn').value!=='off'; applyNameplates();
+prefs.dlgPos=document.getElementById('cfgDlgPos').value; applyDlgPos();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
 prefs.sfxOn=document.getElementById('cfgSfxOn').value==='on';
 prefs.sfxVol=document.getElementById('cfgSfxVol').value/100; syncAmbientVol();
@@ -2371,7 +2423,7 @@ started=true;
 document.body.classList.add('started');
 document.getElementById('startMask').style.display='none';
 applyJoy(); applyNameplates();
-toast('走近人物，按 E 或点她对话');
+toast(IS_TOUCH?'走近人物，点互动键或点她对话':'走近人物，按 E 或点她对话');
 }
 document.getElementById('btnStart').onclick=()=>{
 if (!cfg.key || !profileSet){ openSettings(true); return; }
@@ -2405,6 +2457,9 @@ prefs.joyOn=e.target.value!=='off'; savePrefs(); applyJoy();
 });
 document.getElementById('cfgNameOn').addEventListener('change',e=>{
 prefs.nameOn=e.target.value!=='off'; savePrefs(); applyNameplates();
+});
+document.getElementById('cfgDlgPos').addEventListener('change',e=>{
+prefs.dlgPos=e.target.value; savePrefs(); applyDlgPos();
 });
 document.getElementById('btnVoiceTest').onclick=()=>{
 // 用当前表单值试听，并同步保存（试听什么样，对话就什么样）
@@ -2454,6 +2509,11 @@ el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end); 
 };
 bindHold('btnJump',()=>tryJump());
 bindHold('btnRun',()=>{ touchRun=true; },()=>{ touchRun=false; });
+// 手机互动键=键盘E,香肠键=键盘F(骑车时是铃铛=键盘B);pointerdown触发免点击延迟,preventDefault防拖视角/双击缩放
+const bindTap=(id,fn)=>{ const el=document.getElementById(id);
+el.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); fn(); }); };
+bindTap('btnInteract',()=>{ if (started&&!talkingTo){ if (nearestInteract()) doInteract(); else toast('走近人物/小猫/售货机等再点互动'); } });
+bindTap('btnFeedCat',()=>{ if (!started||talkingTo) return; if (riding) ringBell(); else feedCat(); });
 document.getElementById('btnCrouch').onclick=e=>{
 crouchToggle=!crouchToggle;
 e.currentTarget.classList.toggle('on',crouchToggle);
@@ -2553,9 +2613,9 @@ if (r.walkT>16){ r.state='pause'; r.t=2+Math.random()*4; r.target=null; return '
 const wantYaw=Math.atan2(dx,dz);
 let dy=wantYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
 const turnCap=2.0*dt; r.yaw+=THREE.MathUtils.clamp(dy,-turnCap,turnCap); // 转速封顶不甩头
-// 转向没对准时先慢走，避免横着滑
+// 转向没对准时先慢走，避免横着滑/绕目标打转:差角大时近乎原地转身对准再走
 const speed=(o.model&&prefs.charMode!=='sprite'?ROAM.modelSpeed:ROAM.spriteSpeed)
-*Math.max(0.25,Math.cos(dy))*r.speedK;
+*(Math.abs(dy)>1.2?0.05:Math.max(0.25,Math.cos(dy)))*r.speedK;
 ch.pos[0]+=Math.sin(r.yaw)*speed*dt;
 ch.pos[1]+=Math.cos(r.yaw)*speed*dt;
 r.stepPhase+=dt*speed*3.4;
@@ -2592,16 +2652,19 @@ o.plane.position.y=o.baseY+Math.abs(Math.sin(o.roam.stepPhase))*0.035;
 o.plane.rotation.z=Math.sin(o.roam.stepPhase)*0.022;
 } else { o.plane.position.y=o.baseY; o.plane.rotation.z=0; }
 if (o.model){
- // 真模型：溜达时朝移动方向，停下/对话时平滑转身面向玩家
- // 只在对话/走近时面对玩家;远处停下保持朝向,绝不追着玩家原地转圈
- const dP=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
- const facePlayer = talkingTo===ch.id || (started && dP<3.4);
+ // 真模型朝向(o.baseYaw 是唯一真值,model.rotation.y=baseYaw+小动作偏移):
+ // 溜达朝移动方向;停下保持原朝向不追玩家;只有对话中才转身面向玩家。
+ // 旧 bug:左右张望小动作每帧往 rotation.y 累加 k*0.45,转速封顶拉不回=原地转圈
+ const facePlayer = talkingTo===ch.id;
  const targetYaw=window.__faceYaw??(facePlayer? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw);
- let dy=targetYaw-o.model.rotation.y;
+ if (o.baseYaw===undefined) o.baseYaw=o.model.rotation.y;
+ let dy=targetYaw-o.baseYaw;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
- if (Math.abs(dy)>0.015) o.model.rotation.y+=THREE.MathUtils.clamp(dy,-2.0*dt,2.0*dt);
- if (facePlayer) o.roam.yaw=o.model.rotation.y; // 同步溜达朝向,起步不猛转
- // 随机小动作：停下时偶尔歪头/左右张望/小幅蹦一下，别整齐划一
+ if (Math.abs(dy)>0.02) o.baseYaw+=THREE.MathUtils.clamp(dy,-2.0*dt,2.0*dt); // 死区防抖,步长不超差值不震荡
+ else o.baseYaw+=dy; // 对齐后纹丝不动
+ if (facePlayer) o.roam.yaw=o.baseYaw; // 同步溜达朝向,起步不猛转
+ // 随机小动作：停下时偶尔歪头/左右张望/小幅蹦一下，别整齐划一(偏移量绝对值,不累加)
+ let microYaw=0;
  if (roamState!=='walk' && talkingTo!==ch.id){
    o.microT=(o.microT??(2+Math.random()*7))-dt;
    if (o.microT<=0){ o.microT=3.5+Math.random()*8;
@@ -2610,8 +2673,9 @@ if (o.model){
  if (o.micro){ const m=o.micro; m.t+=dt; const k=Math.sin(Math.min(1,m.t/m.dur)*Math.PI);
    if (m.kind==='tilt') o.model.rotation.z=k*0.07;
    else if (m.kind==='bounce') o.model.position.y+=Math.abs(Math.sin(m.t*9))*0.03*k;
-   else o.model.rotation.y+=(m.kind==='lookL'?-1:1)*k*0.45;
-   if (m.t>=m.dur){ o.micro=null; o.model.rotation.z=0; } }
+   else microYaw=(m.kind==='lookL'?-1:1)*k*0.45; // 张望完自动回正,不污染 baseYaw
+   if (m.t>=m.dur){ o.micro=null; o.model.rotation.z=0; microYaw=0; } }
+ o.model.rotation.y=o.baseYaw+microYaw;
  // mixer 更新前先还原骨骼到上一帧动画姿态：否则 mixer 会把叠加的偏移
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
  const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
