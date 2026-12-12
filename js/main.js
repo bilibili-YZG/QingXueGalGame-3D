@@ -32,7 +32,7 @@ JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, voiceOn:true, voiceLang:'zh', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, voiceOn:true, voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:''}, prefs.voices||{});
@@ -830,6 +830,11 @@ joyVec.x=dx; joyVec.y=dy;
 knob.style.transform=`translate(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px))`;
 }
 }
+// 显示角色名称开关（设置里选，默认显示，存 prefs 即时生效；关掉只隐藏头顶名字牌，情绪气泡保留）
+function applyNameplates(){
+const on=prefs.nameOn!==false;
+for (const id in charObjs){ const o=charObjs[id]; if (o&&o.plate) o.plate.style.display=on?'':'none'; }
+}
 // 手机摇杆开关（设置里选，默认开，存 prefs 即时生效；关掉隐藏摇杆，拖动转视角/按钮照常）
 function applyJoy(){
 const on=prefs.joyOn!==false;
@@ -1309,6 +1314,7 @@ document.getElementById('cfgCharMode').value=prefs.charMode==='sprite'?'sprite':
 document.getElementById('cfgTimeOfDay').value=ENV_PRESETS[prefs.timeOfDay]?prefs.timeOfDay:'dusk';
 document.getElementById('cfgWeather').value=['rain','snow'].includes(prefs.weather)?prefs.weather:'clear';
 document.getElementById('cfgJoyOn').value=prefs.joyOn===false?'off':'on';
+document.getElementById('cfgNameOn').value=prefs.nameOn===false?'off':'on';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
 document.getElementById('cfgTtsProvider').value=prefs.ttsProvider;
 document.getElementById('cfgVoiceLang').value=prefs.voiceLang==='ja'?'ja':'zh';
@@ -1350,6 +1356,7 @@ prefs.charMode=document.getElementById('cfgCharMode').value==='sprite'?'sprite':
 prefs.timeOfDay=document.getElementById('cfgTimeOfDay').value;
 prefs.weather=document.getElementById('cfgWeather').value; applyEnv();
 prefs.joyOn=document.getElementById('cfgJoyOn').value!=='off'; applyJoy();
+prefs.nameOn=document.getElementById('cfgNameOn').value!=='off'; applyNameplates();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
 prefs.ttsProvider=document.getElementById('cfgTtsProvider').value;
 prefs.voiceLang=document.getElementById('cfgVoiceLang').value;
@@ -1707,7 +1714,7 @@ function startGame(){
 started=true;
 document.body.classList.add('started');
 document.getElementById('startMask').style.display='none';
-applyJoy();
+applyJoy(); applyNameplates();
 toast('走近人物，按 E 或点她对话');
 }
 document.getElementById('btnStart').onclick=()=>{
@@ -1739,6 +1746,9 @@ prefs.weather=e.target.value; savePrefs(); applyEnv();
 });
 document.getElementById('cfgJoyOn').addEventListener('change',e=>{
 prefs.joyOn=e.target.value!=='off'; savePrefs(); applyJoy();
+});
+document.getElementById('cfgNameOn').addEventListener('change',e=>{
+prefs.nameOn=e.target.value!=='off'; savePrefs(); applyNameplates();
 });
 document.getElementById('btnVoiceTest').onclick=()=>{
 // 用当前表单值试听，并同步保存（试听什么样，对话就什么样）
