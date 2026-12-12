@@ -1430,26 +1430,58 @@ const VOICE_TARGET_MODELS=['cosyvoice-v3.5-flash','cosyvoice-v3.5-plus',
 'qwen-audio-3.1-tts-plus','qwen-audio-3.0-tts-flash','qwen-audio-3.0-tts-plus',
 'qwen-audio-3.1-realtime-flash','qwen-audio-3.1-realtime-plus',
 'qwen-audio-3.0-realtime-flash','qwen-audio-3.0-realtime-plus'];
-function voiceDisplayName(v){
-const direct=v&&(v.voice_name||v.name||v.prefix||v.title);
-if (direct) return String(direct);
-let id=String((v&&v.voice_id)||'');
-for (const m of VOICE_TARGET_MODELS){
-if (id.indexOf(m+'-')===0){ id=id.slice(m.length+1); break; }
+// 列表每项只显示描述摘要（voice_prompt 前 30 字），不堆名字/完整 ID/时间；
+// 没描述的复刻音色靠试听分辨。完整 ID 只存在 data 里，选中才填入输入框。
+function voiceSummary(v){
+const raw=String((v&&(v.voice_prompt||v.preview_text))||'').replace(/\s+/g,' ').trim();
+if (!raw) return '（无描述，点试听分辨）';
+return raw.length>30? raw.slice(0,30)+'…' : raw;
 }
-const parts=id.split('-').filter(Boolean);
-if (parts.length>=3&&parts[0]==='vd') return parts[1]+'（音色设计）';
-if (parts.length>=2) return parts[0];
+// 音色 ID 前缀就是创建时的目标模型，试听/选中都用对应模型，避免模型与音色不匹配
+function voiceModelOf(id){
+id=String(id||'');
+for (const m of VOICE_TARGET_MODELS) if (id.indexOf(m+'-')===0) return m;
 return '';
 }
+const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！'};
+async function auditionVoice(charId, voiceId, btn){
+voiceId=String(voiceId||'').trim();
+if (!voiceId){ toast('先填或选一个音色，再试听'); return; }
+syncVoicePrefsFromForm();
+const bak={voiceOn:prefs.voiceOn, model:prefs.ttsModel, voice:prefs.voices[charId]};
+prefs.voiceOn=true;
+prefs.voices[charId]=voiceId;
+const vm=prefs.ttsProvider==='bailian'? voiceModelOf(voiceId) : '';
+if (vm) prefs.ttsModel=vm; // 用音色对应的模型合成（qwen/cosyvoice 不通用）
+savePrefs(); // fetchTtsUrl 会 reloadPrefs，必须把试听的临时音色/模型落盘才不被冲掉
+voiceWarned={}; // 试听失败每次都 toast，不吃对话时的只报一次
+const oldText=btn?btn.textContent:'';
+if (btn){ btn.disabled=true; btn.textContent='合成中…'; }
+try{
+stopVoice();
+const url=await fetchTtsUrl({who:charId,text:AUDITION_LINES[charId]||'你好呀。'});
+if (url){
+voiceAudio=new Audio(url);
+await voiceAudio.play().catch(()=>toast('浏览器拦下了播放，再点一次试听'));
+}
+}catch(e){ toast('试听失败：'+String(e&&e.message||e)); }
+finally{
+// 试听不改已保存配置（选中音色才写入），恢复原值
+prefs.voiceOn=bak.voiceOn; prefs.ttsModel=bak.model; prefs.voices[charId]=bak.voice;
+savePrefs();
+if (btn){ btn.disabled=false; btn.textContent=oldText; }
+}
+}
+// 每个角色音色行旁的试听：听输入框里当前这个音色
+document.querySelectorAll('.btnVoiceAudition').forEach(btn=>{
+btn.onclick=()=>auditionVoice(btn.dataset.char,
+document.getElementById(btn.dataset.target).value, btn);
+});
 const btnFetchVoices=document.getElementById('btnFetchVoices');
 function voiceStat(msg){
 const el=document.getElementById('voiceFetchStat');
 el.textContent=msg; el.style.display=msg?'block':'none';
 }
-document.querySelectorAll('.voicePick').forEach(sel=>{
-sel.onchange=()=>{ if (sel.value) document.getElementById(sel.dataset.target).value=sel.value; };
-});
 btnFetchVoices.onclick=async()=>{
 if (document.getElementById('cfgTtsProvider').value!=='bailian'){
 voiceStat('音色列表只支持阿里云百炼 CosyVoice，先把语音服务商切过去'); return;
@@ -1487,32 +1519,46 @@ voiceStat('接口有响应，但你账号下还没有复刻/设计的音色。�
 return;
 }
 voices.sort((a,b)=>String(b.gmt_create||'').localeCompare(String(a.gmt_create||'')));
-document.querySelectorAll('.voicePick').forEach(sel=>{
-sel.innerHTML='';
-const ph=document.createElement('option');
-ph.value=''; ph.textContent='— 从我的 '+voices.length+' 个音色里选一个 —';
-sel.appendChild(ph);
+document.querySelectorAll('.voicePickList').forEach(list=>{
+list.innerHTML='';
 voices.forEach(v=>{
-const o=document.createElement('option');
-o.value=String(v.voice_id);
-const nm=voiceDisplayName(v);
-o.textContent=(nm?nm+' · ':'')+String(v.voice_id)
-+(v.status&&v.status!=='OK'?'（状态 '+v.status+'）':'')
-+(v.gmt_create?' · '+String(v.gmt_create).slice(0,16):'');
-if (v.voice_prompt) o.title=String(v.voice_prompt);
-sel.appendChild(o);
+const id=String(v.voice_id);
+const item=document.createElement('div');
+item.className='voiceItem';
+item.dataset.voiceId=id;
+const main=document.createElement('button');
+main.type='button'; main.className='voiceItemMain';
+main.textContent=voiceSummary(v)
++(v.status&&v.status!=='OK'?'（状态 '+v.status+'）':'');
+if (v.voice_prompt) main.title=String(v.voice_prompt);
+main.onclick=()=>{
+document.getElementById(list.dataset.target).value=id;
+const vm=voiceModelOf(id);
+if (vm) document.getElementById('cfgTtsModel').value=vm;
+syncVoicePrefsFromForm();
+list.querySelectorAll('.voiceItem').forEach(it=>
+it.classList.toggle('sel',it.dataset.voiceId===id));
+voiceStat('已填入音色'+(vm?'，语音模型已切到 '+vm:'')+'；点「试听」听听，保存设置后生效');
+};
+const play=document.createElement('button');
+play.type='button'; play.className='voiceItemPlay'; play.textContent='▶ 试听';
+play.onclick=()=>auditionVoice(list.dataset.char, id, play);
+item.appendChild(main); item.appendChild(play);
+list.appendChild(item);
 });
-const cur=document.getElementById(sel.dataset.target).value.trim();
-if (seen[cur]) sel.value=cur;
-sel.style.display='block';
+const cur=document.getElementById(list.dataset.target).value.trim();
+list.querySelectorAll('.voiceItem').forEach(it=>
+it.classList.toggle('sel',it.dataset.voiceId===cur));
+list.style.display='block';
 });
 if (voices.length===1){
 const id=String(voices[0].voice_id);
 ['cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy'].forEach(i=>document.getElementById(i).value=id);
-document.querySelectorAll('.voicePick').forEach(sel=>sel.value=id);
-voiceStat('已获取 1 个音色，完整 ID 已自动填给三个人，点「试听一句」听听；保存设置后生效');
+document.querySelectorAll('.voicePickList .voiceItem').forEach(it=>
+it.classList.toggle('sel',it.dataset.voiceId===id));
+voiceStat('已获取 1 个音色，完整 ID 已自动填给三个人，点每行「试听」听听；保存设置后生效');
 }else{
-voiceStat('已获取 '+voices.length+' 个音色，在每个人音色框下面的下拉里选一个填入，再点「试听一句」；保存设置后生效');
+voiceStat('已获取 '+voices.length+' 个音色：列表只显示描述摘要，分不清点每项「试听」，点描述选中填入；保存设置后生效');
 }
 }catch(e){
 const msg=(e instanceof TypeError)
