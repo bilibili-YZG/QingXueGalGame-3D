@@ -113,10 +113,15 @@ const hemiLight = new THREE.HemisphereLight(0xdcc2ff, 0x6a4a5e, 1.45);
 scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xffc08a, 2.1);
 sunLight.position.set(-25,26,-40); sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024,1024);
-sunLight.shadow.camera.left=-30; sunLight.shadow.camera.right=30;
-sunLight.shadow.camera.top=40; sunLight.shadow.camera.bottom=-40;
-scene.add(sunLight);
+// 阴影贴图：桌面 2048 / 手机 1024（画质档在 applyQuality 里再调）；相机收紧并跟随玩家（见 tick），
+// 范围小了每像素覆盖的地面才细，影子边缘不锯齿。黄昏太阳低=长影，白天高=短影，夜晚月光影。
+sunLight.shadow.mapSize.set(IS_TOUCH?1024:2048, IS_TOUCH?1024:2048);
+sunLight.shadow.camera.left=-24; sunLight.shadow.camera.right=24;
+sunLight.shadow.camera.top=28; sunLight.shadow.camera.bottom=-28;
+sunLight.shadow.camera.near=1; sunLight.shadow.camera.far=130;
+sunLight.shadow.bias=-0.0004; sunLight.shadow.normalBias=0.03;
+scene.add(sunLight); scene.add(sunLight.target);
+let sunOffset=[-25,26,-40]; // applyEnv 按时段改，tick 里光源=玩家位置+偏移，影子始终罩住玩家周边
 
 /* ---- 地面：马路 / 人行道 / 斑马线 ---- */
 function canvasTex(w,h,draw,rx=1,ry=1){
@@ -154,7 +159,7 @@ walk.position.set(s*5.7,0.07,0); walk.receiveShadow=true; scene.add(walk);
 const curbTex = canvasTex(128,16,(g,w,h)=>{ for(let i=0;i<8;i++){ g.fillStyle=i%2?'#2c2c34':'#e8b93c'; g.fillRect(i*16,0,16,h);}},40,1);
 const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.15,90),
 new THREE.MeshStandardMaterial({map:curbTex}));
-curb.position.set(s*4.05,0.075,0); scene.add(curb);
+curb.position.set(s*4.05,0.075,0); curb.receiveShadow=true; scene.add(curb);
 }
 // 斑马线
 const zebra = new THREE.Group();
@@ -198,7 +203,7 @@ const roofMat = new THREE.MeshStandardMaterial({color:0x3a3049, roughness:1});
 const b = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),
 [sideMat,sideMat,roofMat,roofMat,sideMat,sideMat]);
 b.position.set(side*(7.4+width/2), height/2, z+depth/2);
-b.castShadow = true; b.receiveShadow = true; scene.add(b);
+b.castShadow = false; b.receiveShadow = true; scene.add(b); // 建筑投影会罩住整条街，只接收
 // 一层店铺招牌
 if (Math.random()<.85){
 const name = SHOPS[shopIdx++ % SHOPS.length];
@@ -261,7 +266,7 @@ const g = new THREE.Group();
 const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.6,8), poleMat);
 pole.position.y=2.3; pole.castShadow=true; g.add(pole);
 const arm = new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,1.5,8), poleMat);
-arm.rotation.z = s*Math.PI/2.25; arm.position.set(-s*.62,4.62,0); g.add(arm);
+arm.rotation.z = s*Math.PI/2.25; arm.position.set(-s*.62,4.62,0); arm.castShadow=true; g.add(arm);
 const bulb = new THREE.Mesh(new THREE.SphereGeometry(.17,14,12),
 new THREE.MeshBasicMaterial({color:0xffe2ae}));
 bulb.position.set(-s*1.28,4.78,0); g.add(bulb); lampBulbs.push(bulb);
@@ -307,6 +312,24 @@ return pts;
 }
 const rainPts=makePrecip(1600,0.04,0xa9c6ff,0.5);
 const snowPts=makePrecip(1000,0.09,0xffffff,0.9);
+const charObjs = {}; // 提前声明：applyEnv 首次调用时就要遍历（此时为空，人物建好后填充）
+// 模型提亮：立绘是无光照材质（MeshBasicMaterial）永远全亮，模型是标准材质，
+// 黄昏太阳在背后时正面只吃半球光，看着比立绘暗一截。修法三件套：
+// ① emissiveMap=贴图本身轻微自发光（像立绘一样保底亮度）② color 乘 >1 提亮
+// ③ 每人一盏跟随补光打正面（位置在 tick 里按朝向更新）。按时段分档，夜晚不过曝。
+const MODEL_BRIGHT = {
+colorMul:1.18, roughnessMax:0.85,
+emissive:{ dusk:0.42, day:0.28, night:0.36 },
+fill:{ dusk:5.5, day:2.5, night:4.5 }, // 补光强度（距离 7、衰减 2，贴身约 1.6m 处打正面）
+fillColor:0xffe6d0,
+};
+const modelMats=[];   // 已加载模型的材质（applyEnv 统一调 emissiveIntensity）
+const modelFills=[];  // {light,o} 每人补光
+function applyModelBright(){
+const tod=ENV_PRESETS[prefs.timeOfDay]?prefs.timeOfDay:'dusk';
+for (const m of modelMats) m.emissiveIntensity=MODEL_BRIGHT.emissive[tod];
+for (const f of modelFills) f.light.intensity=MODEL_BRIGHT.fill[tod];
+}
 const ENV_PRESETS={
 dusk:{ top:[0.16,0.14,0.38], mid:[0.55,0.32,0.55], low:[1.0,0.55,0.35],
 fog:0xa8749c, fogNear:50, fogFar:140, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.45,
@@ -334,7 +357,14 @@ scene.fog.far=wet?Math.min(p.fogFar,85):p.fogFar;
 hemiLight.color.setHex(p.hemiSky); hemiLight.groundColor.setHex(p.hemiGround);
 hemiLight.intensity=p.hemiInt*(wet?0.82:1);
 sunLight.color.setHex(p.sun); sunLight.intensity=p.sunInt*(wet?0.55:1);
-sunLight.position.set(...p.sunPos);
+sunOffset=p.sunPos; // 实际位置在 tick 里 = 玩家 + 偏移（阴影相机跟随）
+applyModelBright();
+// 脚下接触影：真实投影之外再垫一层柔边椭圆保接触感；黄昏影子长、朝太阳反方向偏
+const blobCfg={ dusk:{sx:1.5,sz:.62,ox:.34,oz:.52,op:.30},
+day:{sx:1.05,sz:.58,ox:.12,oz:.18,op:.26}, night:{sx:1.25,sz:.6,ox:.2,oz:.3,op:.36} }[tod];
+for (const id in charObjs){ const bs=charObjs[id].blobShadow; if(!bs) continue;
+bs.scale.set(blobCfg.sx,blobCfg.sz,1); bs.position.x=blobCfg.ox; bs.position.z=blobCfg.oz;
+bs.material.opacity=blobCfg.op; }
 sunDisc.material.color.setHex(p.disc); sunDisc.material.opacity=wet?p.discOp*0.35:p.discOp;
 sunDisc.position.set(...p.discPos); sunDisc.lookAt(0,2,0);
 sunDisc.scale.setScalar(tod==='night'?0.55:1);
@@ -366,16 +396,21 @@ a.needsUpdate=true;
 }
 
 /* ================= 人物 billboard ================= */
+const blobShadowTex = canvasTex(128,128,(g)=>{
+const gr=g.createRadialGradient(64,64,4,64,64,62);
+gr.addColorStop(0,'rgba(0,0,0,.85)'); gr.addColorStop(.55,'rgba(0,0,0,.45)');
+gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128);
+});
 const texLoader = new THREE.TextureLoader();
 texLoader.setCrossOrigin('anonymous');
-const charObjs = {};
 for (const ch of CHARACTERS){
 const group = new THREE.Group();
 group.position.set(ch.pos[0], 0.14, ch.pos[1]);
-// 脚下椭圆假阴影
+// 脚下接触影（柔边径向渐变，真实投影之外保脚底接触感；时段拉长见 applyEnv）
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(.62,24),
-new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.34, depthWrite:false}));
-shadow.rotation.x=-Math.PI/2; shadow.position.y=0.015; shadow.scale.set(1,.55,1);
+new THREE.MeshBasicMaterial({map:blobShadowTex, transparent:true, opacity:.2, depthWrite:false}));
+shadow.rotation.x=-Math.PI/2; shadow.position.y=0.015; shadow.scale.set(1.5,.62,1);
+shadow.position.x=.34; shadow.position.z=.52;
 group.add(shadow);
 // 立绘面片
 const full = SPRITE_MODE==='local';
@@ -391,7 +426,7 @@ const plate = document.createElement('div');
 plate.className='nameplate';
 plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">按 E 对话</span>`;
 document.body.appendChild(plate);
-charObjs[ch.id] = { ch, group, plane, mat, plate, expr:'nrm', texCache:{}, baseY:plane.position.y};
+charObjs[ch.id] = { ch, group, plane, mat, plate, blobShadow:shadow, expr:'nrm', texCache:{}, baseY:plane.position.y};
 setExpr(ch.id,'nrm');
 }
 function setExpr(id, expr){
@@ -409,6 +444,7 @@ texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texC
 }
 
 
+applyEnv(); // 人物已建好，按存档时段刷接触影/提亮（首次调用时 charObjs 还空）
 /* ================= 3D 模型角色（有 model 的角色用真模型，立绘作加载前/失败兜底） ================= */
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -417,15 +453,20 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const MODEL_ANIM_SPEED = { idle:0.8, talk:0.95, walk:1.2, run:1.15, jump:1 };
 // 脚尖外旋修正：Meshy 走/跑动画内八严重，给脚骨加外旋偏移（度），脚尖朝前微外八
 // 待机/说话原动画脚尖本就朝前微外八，只需小修正；走/跑内八重，用大修正
-const FOOT_OUT_DEG = { idle:6, talk:6, walk:16, run:16, jump:6 };
+const FOOT_OUT_DEG = { idle:-5, talk:-5, walk:16, run:16, jump:6 };
+// 待机/说话可爱内八站姿（与走跑修正分开）：大腿内旋+微内收、小腿内旋、脚尖微内八
+// 膝盖微微内扣靠大腿绕竖轴内旋（朝向）+ 绕朝向轴内收（膝盖靠拢）两件套；
+// 走/跑/跳为 0，保持脚尖朝前。数值是满档角度，legInCur 平滑过渡不跳变。
+const LEG_IN = { idle:1, talk:1, walk:0, run:0, jump:0 };
+const LEG_IN_DEG = { thighY:7, shinY:3, thighAdd:2.5 }; // 脚尖总内八≈大腿7+小腿3+脚5=15°
 // 可爱小女生跑姿：双臂微微外张+肘微屈+手腕放松，随步频左右小幅外摆（度，可调）
 // upper=上臂外展，fore=前臂外摆，elbow=肘部前屈，hand=手腕外松，sway=随周期摆动幅度
 const ARM_OUT = {
-idle:{ upper:4, fore:2, elbow:2, hand:2, sway:0.8 },  // 手自然垂放微外张，呼吸小晃
-walk:{ upper:6, fore:3, elbow:3, hand:2, sway:2.5 },  // 小碎步，手微微外摆
-run:{ upper:13, fore:7, elbow:8, hand:5, sway:5 },    // 小女生跑姿，手微微向外摆
-talk:{ upper:3, fore:2, elbow:0, hand:2, sway:0 },    // 说话手势自然不夸张
-jump:{ upper:16, fore:8, elbow:6, hand:5, sway:0 },   // 跳起双臂张开，可爱轻盈
+idle:{ upper:-4, fore:-2, elbow:2, hand:0, sway:0.3 }, // 原动画手臂外张，负值内收贴身垂放，手心朝大腿
+walk:{ upper:-1, fore:0, elbow:3, hand:0, sway:1 },    // 贴近身体前后摆，不外张
+run:{ upper:8, fore:4, elbow:8, hand:2, sway:3 },      // 小女生跑姿，只微微外摆别过头
+talk:{ upper:-3, fore:-1, elbow:0, hand:0, sway:0 },   // 说话手势自然，胳膊收贴不外张
+jump:{ upper:12, fore:6, elbow:6, hand:3, sway:0 },    // 跳起双臂张开，可爱轻盈
 };
 function applyCharMode(){
 for (const ch of CHARACTERS){
@@ -433,6 +474,7 @@ const o=charObjs[ch.id];
 if (!o.model) continue;
 const useModel = prefs.charMode!=='sprite';
 o.model.visible = useModel;
+if (o.fillLight) o.fillLight.visible = useModel;
 // 模型模式藏立绘面片（保留作点击判定）；立绘模式恢复
 o.mat.opacity = useModel?0:1; o.mat.depthWrite = !useModel; o.mat.needsUpdate=true;
 }
@@ -455,9 +497,20 @@ model.scale.setScalar(1.01);
 model.position.y=0;
 model.traverse(n=>{
 n.userData.charId=ch.id;
-if (n.isMesh){ n.castShadow=true; n.frustumCulled=false; }
+if (n.isMesh){ n.castShadow=true; n.receiveShadow=true; n.frustumCulled=false;
+ // 提亮：emissiveMap 用贴图本身保底亮度（对齐立绘观感），color 乘亮、粗糙度封顶
+ const mats=Array.isArray(n.material)?n.material:[n.material];
+ for (const m of mats){ if(!m || modelMats.includes(m)) continue;
+   if (m.map){ m.emissiveMap=m.map; m.emissive=new THREE.Color(0xffffff); }
+   if (m.color) m.color.setRGB(MODEL_BRIGHT.colorMul,MODEL_BRIGHT.colorMul,MODEL_BRIGHT.colorMul);
+   if ('roughness' in m) m.roughness=Math.min(m.roughness??1,MODEL_BRIGHT.roughnessMax);
+   if ('metalness' in m) m.metalness=0;
+   modelMats.push(m); }
+}
 if (n.name.endsWith('LeftFoot')) o.footL=n;
 if (n.name.endsWith('RightFoot')) o.footR=n;
+if (n.name.endsWith('LeftUpLeg')) o.upLegL=n;
+if (n.name.endsWith('RightUpLeg')) o.upLegR=n;
 if (n.name.endsWith('LeftLeg')) o.shinL=n;
 if (n.name.endsWith('RightLeg')) o.shinR=n;
 if (n.name.endsWith('LeftArm')) o.armL=n;
@@ -469,6 +522,10 @@ if (n.name.endsWith('RightHand')) o.handR=n;
 });
 o.group.add(model);
 o.model=model;
+// 专属补光：贴身正面打光（位置在 tick 里跟随朝向），不投阴影省性能
+o.fillLight=new THREE.PointLight(MODEL_BRIGHT.fillColor,0,7,2);
+scene.add(o.fillLight); modelFills.push({light:o.fillLight,o});
+applyModelBright();
 o.mixer=new THREE.AnimationMixer(model);
 o.actions={};
 const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
@@ -483,19 +540,29 @@ applyCharMode();
 }, undefined, err=>{ console.warn('模型加载失败，保留立绘', ch.id, err); });
 }
 
-/* ================= 主角小人（第三人称） ================= */
-let viewMode='first';
+/* ================= 主角小人（固定第三人称，无视角切换） ================= */
+const viewMode='third';
 const avatarGroup=new THREE.Group();
 const avatarShadow=new THREE.Mesh(new THREE.CircleGeometry(.5,24),
-new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.34,depthWrite:false}));
-avatarShadow.rotation.x=-Math.PI/2; avatarShadow.position.y=0.015; avatarShadow.scale.set(1,.55,1);
+new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:.32,depthWrite:false}));
+avatarShadow.rotation.x=-Math.PI/2; avatarShadow.position.y=0.015; avatarShadow.scale.set(1.15,.62,1);
 avatarGroup.add(avatarShadow);
-const AVA_H=1.35;
+// 主角是半身立绘面片，原 1.35m 高太大了；调小到与 1.6m 角色模型协调。
+// 性别比例：男性高一点宽一点，女性矮约 9cm、纤细一点（设置改性别即时生效）
+const AVA_SIZE={ m:{h:1.04,w:1.0,eye:1.66}, f:{h:0.95,w:0.88,eye:1.52} };
+// 眼高：女性与约 1.6m 的角色平视，男性略高一点、微微俯视；改性别热改变即时生效
+let EYE_H=AVA_SIZE.m.eye;
+let AVA_H=AVA_SIZE.m.h;
 const avatarMat=new THREE.MeshBasicMaterial({transparent:true,alphaTest:.08,side:THREE.DoubleSide,opacity:0});
-const avatarPlane=new THREE.Mesh(new THREE.PlaneGeometry(AVA_H*880/800,AVA_H),avatarMat);
-avatarPlane.position.y=AVA_H/2+0.02;
+const avatarPlane=new THREE.Mesh(new THREE.PlaneGeometry(880/800,1),avatarMat);
 avatarGroup.add(avatarPlane);
-avatarGroup.visible=false;
+function applyAvatarScale(){
+const sz=AVA_SIZE[profile.gender==='f'?'f':'m']; AVA_H=sz.h; EYE_H=sz.eye;
+avatarPlane.scale.set(AVA_H*sz.w,AVA_H,1);
+avatarPlane.position.y=AVA_H/2+0.02;
+}
+applyAvatarScale();
+avatarGroup.visible=true;
 scene.add(avatarGroup);
 function loadAvatarTex(){
 const url=REMOTE_BASE+(profile.gender==='f'?'spr_playerx_cas_nrm.webp':'spr_player_cas_nrm.webp');
@@ -522,17 +589,11 @@ function tryJump(){
 if (!started || !grounded) return;
 grounded=false; jumpVy=4.6;
 }
-function toggleView(){
-viewMode = viewMode==='first'?'third':'first';
-avatarGroup.visible = viewMode==='third';
-toast(viewMode==='third'?'第三人称':'第一人称');
-}
 const keys = {};
 addEventListener('keydown',e=>{
 if (e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.tagName==='TEXTAREA') return;
 keys[e.code]=true;
 if (e.code==='Space'){ e.preventDefault(); if (!e.repeat) tryJump(); }
-if (e.code==='KeyV' && started && !e.repeat) toggleView();
 if (e.code==='KeyC' && started && !e.repeat) crouchToggle=!crouchToggle;
 if (e.code==='KeyE' && started &&!talkingTo){
 const near = nearestChar(3.4);
@@ -704,23 +765,23 @@ jumpY += jumpVy*dt;
 if (jumpY<=0){ jumpY=0; jumpVy=0; grounded=true; }
 }
 const gy=groundY(player.pos.x);
-const eyeY=gy + (1.62-0.57*crouchAmt) + jumpY;
+const eyeY=gy + (EYE_H-0.57*crouchAmt) + jumpY;
 bobT += dt*(moving&&grounded?speed*1.7:0);
 const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
 // 主角小人跟随（脚底贴地，蹲下压低）
 avatarGroup.position.set(player.pos.x, gy+jumpY, player.pos.z);
 avatarPlane.rotation.y=Math.atan2(camera.position.x-player.pos.x,camera.position.z-player.pos.z);
-avatarPlane.scale.y=1-0.28*crouchAmt;
+avatarPlane.scale.y=AVA_H*(1-0.28*crouchAmt);
 avatarPlane.position.y=(AVA_H/2+0.02)*(1-0.28*crouchAmt);
 camera.rotation.order='YXZ';
 if (viewMode==='third'){
-// 第三人称：相机在身后上方，看向主角前方
-const back=3.4, up=2.0;
+// 固定第三人称：相机在身后略上方（别太高太远，不然主角只剩头、角色变小）
+const back=2.7, up=0.55;
 const cx=THREE.MathUtils.clamp(player.pos.x+sin*back*Math.cos(player.pitch),-6.9,6.9);
 const cz=player.pos.z+cos*back*Math.cos(player.pitch);
 const cy=Math.max(0.45, eyeY+up+Math.sin(-player.pitch)*back*0.6);
 camera.position.set(cx,cy,cz);
-camera.lookAt(player.pos.x-sin*1.6, eyeY-0.25, player.pos.z-cos*1.6);
+camera.lookAt(player.pos.x-sin*1.5, eyeY-0.08, player.pos.z-cos*1.5);
 } else {
 camera.position.set(player.pos.x, eyeY+bob, player.pos.z);
 camera.rotation.y=player.yaw; camera.rotation.x=player.pitch;
@@ -1145,7 +1206,7 @@ if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElem
 profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel };
 profileSet=true;
 localStorage.setItem('xyl3d_player',JSON.stringify(profile));
-loadAvatarTex();
+loadAvatarTex(); applyAvatarScale();
 prefs.sens=parseFloat(document.getElementById('cfgSens').value)||1;
 prefs.quality=document.getElementById('cfgQuality').value;
 prefs.charMode=document.getElementById('cfgCharMode').value==='sprite'?'sprite':'model'; applyCharMode();
@@ -1476,6 +1537,9 @@ function applyQuality(){
 const q=prefs.quality;
 renderer.setPixelRatio(q==='low'?1:q==='mid'?Math.min(devicePixelRatio,1.25):Math.min(devicePixelRatio,IS_TOUCH?1.6:2));
 sunLight.castShadow = q!=='low';
+const sm=q==='high'&&!IS_TOUCH?2048:1024;
+if (sunLight.shadow.mapSize.x!==sm){ sunLight.shadow.mapSize.set(sm,sm);
+if (sunLight.shadow.map){ sunLight.shadow.map.dispose(); sunLight.shadow.map=null; } }
 }
 applyQuality();
 document.getElementById('cfgSens').addEventListener('input',e=>{
@@ -1539,7 +1603,6 @@ el.addEventListener('pointerdown',e=>{ e.preventDefault(); on(); el.classList.ad
 const end=()=>{ if(off)off(); el.classList.remove('on'); };
 el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end); el.addEventListener('pointerleave',end);
 };
-document.getElementById('btnView').onclick=()=>{ if(started) toggleView(); };
 bindHold('btnJump',()=>tryJump());
 bindHold('btnRun',()=>{ touchRun=true; },()=>{ touchRun=false; });
 document.getElementById('btnCrouch').onclick=e=>{
@@ -1660,6 +1723,10 @@ camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
 updatePrecip(dt,t);
+// 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
+sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
+sunLight.target.position.set(player.pos.x,0,player.pos.z);
+sunLight.target.updateMatrixWorld();
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
 // 人物走动：更新 ch.pos（对话距离/名字牌/点击判定都跟随），group 跟着平移
@@ -1674,13 +1741,13 @@ o.plane.rotation.z=Math.sin(o.roam.stepPhase)*0.022;
 if (o.model){
  // 真模型：溜达时朝移动方向，停下/对话时平滑转身面向玩家
  const facePlayer = talkingTo===ch.id || roamState!=='walk';
- const targetYaw=facePlayer? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw;
+ const targetYaw=window.__faceYaw??(facePlayer? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw);
  let dy=targetYaw-o.model.rotation.y;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
  o.model.rotation.y+=dy*Math.min(1,dt*4);
  // mixer 更新前先还原骨骼到上一帧动画姿态：否则 mixer 会把叠加的偏移
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
- const offsetBones=[o.footL,o.footR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR].filter(Boolean);
+ const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR].filter(Boolean);
  if (o.poseSaved) for (const [bone,q] of o.poseSaved) bone.quaternion.copy(q);
  if (o.mixer) o.mixer.update(dt);
  o.poseSaved=offsetBones.map(b=>[b,b.quaternion.clone()]);
@@ -1697,6 +1764,21 @@ if (o.model){
    o.footDegCur=(o.footDegCur??targetDeg)+(targetDeg-(o.footDegCur??targetDeg))*Math.min(1,dt*6);
    applyWorldRot(o.footL,new THREE.Vector3(0,1,0),o.footDegCur);
    applyWorldRot(o.footR,new THREE.Vector3(0,1,0),-o.footDegCur);
+ }
+ // 待机/说话内八站姿：大腿内旋+内收（膝盖微内扣靠拢）、小腿内旋，脚尖由 FOOT_OUT_DEG 负值微内八
+ const legInTgt=LEG_IN[o.curAnim]??0;
+ o.legInCur=(o.legInCur??legInTgt)+(legInTgt-(o.legInCur??legInTgt))*Math.min(1,dt*5);
+ if (o.legInCur>0.01 && o.upLegL && o.upLegR){
+   const k=o.legInCur, upY=new THREE.Vector3(0,1,0);
+   const fwd0=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   // 内旋方向与脚外旋相反：左腿负、右腿正
+   applyWorldRot(o.upLegL,upY,-LEG_IN_DEG.thighY*k);
+   applyWorldRot(o.upLegR,upY, LEG_IN_DEG.thighY*k);
+   if (o.shinL) applyWorldRot(o.shinL,upY,-LEG_IN_DEG.shinY*k);
+   if (o.shinR) applyWorldRot(o.shinR,upY, LEG_IN_DEG.shinY*k);
+   // 大腿内收：膝盖向中线靠（绕朝向轴，方向与手臂外展相反）
+   applyWorldRot(o.upLegL,fwd0,-LEG_IN_DEG.thighAdd*k);
+   applyWorldRot(o.upLegR,fwd0, LEG_IN_DEG.thighAdd*k);
  }
  // 可爱小女生跑姿：双臂微微外张+肘微屈+手腕放松，随步频左右小幅外摆
  const armCfg=ARM_OUT[o.curAnim];
@@ -1729,6 +1811,9 @@ if (o.model){
    // 跑步轻微弹跳感（走路不加）
    o.model.position.y=o.curAnim==='run'? Math.abs(Math.sin(phase))*0.018*k : 0;
  } else o.model.position.y=0;
+ // 补光贴在模型正前方偏上，朝向哪边亮哪边（正面永远看得清）
+ if (o.fillLight){ const fy=o.model.rotation.y;
+   o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,2.0,ch.pos[1]+Math.cos(fy)*1.6); }
  if (!window.__forceAnim) playModelAnim(o,
    talkingTo===ch.id? 'talk' : roamState==='walk'? 'walk' : 'idle');
 }
@@ -1754,7 +1839,7 @@ window.__game={player, aff, openDialog, closeDialog, setExpr, charObjs, playMode
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt,
-get viewMode(){return viewMode;}, toggleView, tryJump,
+get viewMode(){return viewMode;}, tryJump,
 get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
