@@ -97,15 +97,15 @@
   #btnCloseCfg{background:rgba(255,255,255,.15)}
   #settingsBox .hint{font-size:12px;color:rgba(255,255,255,.5);line-height:1.7;margin-top:14px}
   #settingsBox{max-height:92dvh;overflow-y:auto}
-  #modelRow{display:flex;gap:8px}
-  #modelRow input{flex:1;min-width:0}
-  #btnFetchModels{flex:none;border:1px solid rgba(200,170,255,.55);background:rgba(123,79,208,.35);color:#f2eaff;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer;white-space:nowrap}
-  #btnFetchModels:hover{background:rgba(123,79,208,.65)}
-  #btnFetchModels:disabled{opacity:.5;cursor:default}
-  #cfgModelPick{display:none;width:100%;margin-top:8px;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
+  #modelRow,#ttsModelRow{display:flex;gap:8px}
+  #modelRow input,#ttsModelRow input{flex:1;min-width:0}
+  #btnFetchModels,#btnFetchTtsModels{flex:none;border:1px solid rgba(200,170,255,.55);background:rgba(123,79,208,.35);color:#f2eaff;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer;white-space:nowrap}
+  #btnFetchModels:hover,#btnFetchTtsModels:hover{background:rgba(123,79,208,.65)}
+  #btnFetchModels:disabled,#btnFetchTtsModels:disabled{opacity:.5;cursor:default}
+  #cfgModelPick,#cfgTtsModelPick{display:none;width:100%;margin-top:8px;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
   .voicePick{display:none;width:100%;margin-top:8px;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:13px;outline:none}
   #voiceFetchStat{display:none;font-size:12.5px;line-height:1.6;margin-top:8px;color:#ffd9a0;word-break:break-all}
-  #modelFetchStat{display:none;font-size:12.5px;line-height:1.6;margin-top:8px;color:#ffd9a0;word-break:break-all}
+  #modelFetchStat,#ttsModelFetchStat{display:none;font-size:12.5px;line-height:1.6;margin-top:8px;color:#ffd9a0;word-break:break-all}
   #genderRow{display:flex;gap:8px}
   .genderBtn{flex:1;border:1px solid rgba(200,170,255,.4);background:rgba(255,255,255,.08);color:#e8dcff;border-radius:8px;padding:10px;font-size:14px;cursor:pointer}
   .genderBtn.on{background:linear-gradient(90deg,#7b4fd0,#a06be0);border-color:#d9c6ff;color:#fff;font-weight:700}
@@ -289,14 +289,24 @@
     <label>语音 API Key（不填则用上面的 Key）</label>
     <input id="cfgTtsKey" type="password" placeholder="百炼的 Key 填这里">
     <label>语音模型</label>
-    <input id="cfgTtsModel" type="text" list="cfgTtsModelList" placeholder="cosyvoice-v3.5-flash">
+    <div id="ttsModelRow">
+      <input id="cfgTtsModel" type="text" list="cfgTtsModelList" placeholder="cosyvoice-v3.5-flash" autocomplete="off">
+      <button id="btnFetchTtsModels" type="button">获取模型列表</button>
+    </div>
     <datalist id="cfgTtsModelList">
       <option value="cosyvoice-v3.5-flash">CosyVoice v3.5 Flash（便宜，自定义音色）</option>
       <option value="cosyvoice-v3.5-plus">CosyVoice v3.5 Plus（更好，自定义音色）</option>
+      <option value="cosyvoice-v3-flash">CosyVoice v3 Flash（系统预置音色）</option>
+      <option value="cosyvoice-v3-plus">CosyVoice v3 Plus（自定义音色）</option>
       <option value="qwen-audio-3.1-tts-flash">Qwen-Audio 3.1 TTS Flash（百炼推荐，系统预置音色）</option>
+      <option value="qwen-audio-3.1-tts-plus">Qwen-Audio 3.1 TTS Plus（更好，系统预置/复刻音色）</option>
+      <option value="qwen-audio-3.0-tts-flash">Qwen-Audio 3.0 TTS Flash（系统预置音色）</option>
+      <option value="qwen-audio-3.0-tts-plus">Qwen-Audio 3.0 TTS Plus（系统预置音色）</option>
       <option value="MiniMax/speech-2.8-hd">MiniMax speech-2.8-hd（百炼第三方，音质好）</option>
       <option value="MiniMax/speech-2.8-turbo">MiniMax speech-2.8-turbo（百炼第三方，快）</option>
     </datalist>
+    <select id="cfgTtsModelPick"></select>
+    <div id="ttsModelFetchStat"></div>
     <label>张宁远音色 ID</label>
     <input id="cfgVoiceZnyx" type="text" placeholder="声音复刻/设计返回的音色 ID">
     <select class="voicePick" data-target="cfgVoiceZnyx"></select>
@@ -311,7 +321,7 @@
       <button id="btnVoiceTest">🔊 试听一句</button>
     </div>
     <div id="voiceFetchStat"></div>
-    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，再点「获取我的音色列表」，你在百炼复刻/设计的音色会自动列出来，选中就填好完整 ID（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。Qwen-Audio 模型（qwen-audio-3.1-tts-flash，百炼推荐）用系统预置音色如 longanhuan_v3.1，不填音色会自动用它；和 CosyVoice 复刻 ID 不通用，填错会提示。</div>
+    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，再点「获取我的音色列表」，你在百炼复刻/设计的音色会自动列出来（下拉里会显示你给音色起的名字），选中就填好完整 ID（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。Qwen-Audio 模型（qwen-audio-3.1-tts-flash，百炼推荐）用系统预置音色如 longanhuan_v3.1，不填音色会自动用它；和 CosyVoice 复刻 ID 不通用，填错会提示。</div>
     <button id="btnResetSave">🗑 重置存档（清进度/档案/记录，保留 API 配置）</button>
     <div class="hint" id="settingsHint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。</div>
   </div>

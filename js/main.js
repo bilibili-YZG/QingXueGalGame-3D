@@ -1075,13 +1075,138 @@ modelStat('拉取失败：'+msg+'，可继续手动填写模型名');
 btnFetchModels.disabled=false;
 }
 };
+/* ---- 语音模型获取列表 ----
+   百炼 compatible-mode/v1/models 返回账号可用模型（含语音模型），
+   筛出语音合成类与已知预设合并；拉不到就只给预设并如实说明。
+   OpenAI 兼容服务商则拉 {语音Base}/models 全量。 */
+const TTS_MODEL_PRESETS=[
+['cosyvoice-v3.5-flash','CosyVoice v3.5 Flash（便宜，自定义音色）'],
+['cosyvoice-v3.5-plus','CosyVoice v3.5 Plus（更好，自定义音色）'],
+['cosyvoice-v3-flash','CosyVoice v3 Flash（系统预置音色）'],
+['cosyvoice-v3-plus','CosyVoice v3 Plus（自定义音色）'],
+['qwen-audio-3.1-tts-flash','Qwen-Audio 3.1 TTS Flash（百炼推荐，系统预置音色）'],
+['qwen-audio-3.1-tts-plus','Qwen-Audio 3.1 TTS Plus（更好，系统预置/复刻音色）'],
+['qwen-audio-3.0-tts-flash','Qwen-Audio 3.0 TTS Flash（系统预置音色）'],
+['qwen-audio-3.0-tts-plus','Qwen-Audio 3.0 TTS Plus（系统预置音色）'],
+['MiniMax/speech-2.8-hd','MiniMax speech-2.8-hd（百炼第三方，音质好）'],
+['MiniMax/speech-2.8-turbo','MiniMax speech-2.8-turbo（百炼第三方，快）']];
+const btnFetchTtsModels=document.getElementById('btnFetchTtsModels');
+const ttsModelPick=document.getElementById('cfgTtsModelPick');
+function ttsModelStat(msg){
+const el=document.getElementById('ttsModelFetchStat');
+el.textContent=msg; el.style.display=msg?'block':'none';
+}
+function fillTtsModelPick(fetchedIds){
+const labels={};
+TTS_MODEL_PRESETS.forEach(p=>labels[p[0]]=p[1]);
+const ids=TTS_MODEL_PRESETS.map(p=>p[0]);
+(fetchedIds||[]).forEach(id=>{ if (ids.indexOf(id)<0) ids.push(id); });
+const dl=document.getElementById('cfgTtsModelList');
+dl.innerHTML=''; ttsModelPick.innerHTML='';
+const ph=document.createElement('option');
+ph.value=''; ph.textContent='— 从 '+ids.length+' 个语音模型里选一个 —';
+ttsModelPick.appendChild(ph);
+ids.forEach(id=>{
+const o1=document.createElement('option'); o1.value=id;
+if (labels[id]) o1.label=labels[id];
+dl.appendChild(o1);
+const o2=document.createElement('option'); o2.value=id;
+o2.textContent=labels[id]?id+'（'+labels[id].split('（')[1]:id;
+ttsModelPick.appendChild(o2);
+});
+const cur=document.getElementById('cfgTtsModel').value.trim();
+if (ids.indexOf(cur)>=0) ttsModelPick.value=cur;
+ttsModelPick.style.display='block';
+return ids.length;
+}
+ttsModelPick.onchange=()=>{
+if (ttsModelPick.value){
+document.getElementById('cfgTtsModel').value=ttsModelPick.value;
+syncVoicePrefsFromForm();
+}
+};
+btnFetchTtsModels.onclick=async()=>{
+const provider=document.getElementById('cfgTtsProvider').value;
+const key=cleanApiKey(document.getElementById('cfgTtsKey').value)
+||cleanApiKey(document.getElementById('cfgKey').value);
+if (!key){
+const n=fillTtsModelPick([]);
+ttsModelStat('先填语音 API Key 才能在线拉取；下面先给你 '+n+' 个常用语音模型预设可选，也可手动输入');
+return;
+}
+let url;
+if (provider==='bailian'){
+const base=(document.getElementById('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com')
+.replace(/\/+$/,'').replace(/\/(compatible-mode\/v1|api\/v1)$/,'');
+url=base+'/compatible-mode/v1/models';
+}else{
+const base=document.getElementById('cfgTtsBase').value.trim().replace(/\/+$/,'');
+if (!base){ ttsModelStat('先填语音接口地址 Base，再获取模型列表'); return; }
+url=base+'/models';
+}
+btnFetchTtsModels.disabled=true;
+ttsModelStat('拉取语音模型列表中…');
+try{
+const resp=await fetch(url,{method:'GET',headers:{'Authorization':'Bearer '+key}});
+if (!resp.ok){
+const t=await resp.text().catch(()=>'');
+throw new Error('返回 '+resp.status+(resp.status===401?'（Key 不对或没有权限）':'')+(t?'：'+String(t).slice(0,160):''));
+}
+const j=await resp.json();
+let ids=[];
+((j&&j.data)||[]).forEach(d=>{ const id=d&&d.id?String(d.id):''; if (id&&ids.indexOf(id)<0) ids.push(id); });
+const total=ids.length;
+if (provider==='bailian'){
+/* 百炼全量模型里只留语音合成类，免得下拉几百个对话模型 */
+ids=ids.filter(id=>/cosyvoice|qwen-audio.*tts|speech-2|[-/]tts[-.]|tts-/i.test(id)
+&&!/realtime|asr|recognition/i.test(id));
+}
+ids.sort();
+if (!ids.length){
+const n=fillTtsModelPick([]);
+ttsModelStat('接口有响应（共 '+total+' 个模型）但没筛到语音合成模型，下面先给你 '+n+' 个常用预设可选，也可手动输入');
+return;
+}
+const n=fillTtsModelPick(ids);
+ttsModelStat('已获取 '+ids.length+' 个语音模型（接口共返回 '+total+' 个模型，已筛出语音合成类），合并预设共 '+n+' 个可选，或继续手动输入');
+}catch(e){
+const msg=(e instanceof TypeError)
+?'连不上接口（网络不通，或接口不允许浏览器跨域 CORS）'
+:String(e&&e.message||e);
+const n=fillTtsModelPick([]);
+ttsModelStat('在线拉取失败：'+msg+'。下面先给你 '+n+' 个常用语音模型预设可选，也可手动输入');
+}finally{
+btnFetchTtsModels.disabled=false;
+}
+};
 /* ---- 获取我的音色列表：百炼 customization list_voice ----
    控制台资产里音色 ID 显示不全、手抄少一截会报 Invalid voice [418]，
    这里用语音 Key/Base 直接拉完整 ID 列表选中填入。
    接口：POST {Base}/api/v1/services/audio/tts/customization
    body {model:'voice-enrollment',input:{action:'list_voice',page_size,page_index}}
-   返回 output.voice_list[].voice_id（完整格式 {target_model}-{prefix}-{唯一串}，
-   合成接口 voice 参数就填这个完整 ID） */
+   返回 output.voice_list[]：voice_id/gmt_create/gmt_modified/status/
+   voice_prompt/preview_text（官方文档字段）。没有单独的名字字段——
+   用户在控制台给音色起的名字就是创建时的 prefix，嵌在 voice_id 里：
+   复刻 {target_model}-{prefix}-{唯一串}，设计 {target_model}-vd-{prefix}-{唯一串}，
+   解析出来显示；若接口以后返回名字字段也优先用。复刻与设计走同一个
+   voice-enrollment list_voice，一次拉全。 */
+const VOICE_TARGET_MODELS=['cosyvoice-v3.5-flash','cosyvoice-v3.5-plus',
+'cosyvoice-v3-flash','cosyvoice-v3-plus','qwen-audio-3.1-tts-flash',
+'qwen-audio-3.1-tts-plus','qwen-audio-3.0-tts-flash','qwen-audio-3.0-tts-plus',
+'qwen-audio-3.1-realtime-flash','qwen-audio-3.1-realtime-plus',
+'qwen-audio-3.0-realtime-flash','qwen-audio-3.0-realtime-plus'];
+function voiceDisplayName(v){
+const direct=v&&(v.voice_name||v.name||v.prefix||v.title);
+if (direct) return String(direct);
+let id=String((v&&v.voice_id)||'');
+for (const m of VOICE_TARGET_MODELS){
+if (id.indexOf(m+'-')===0){ id=id.slice(m.length+1); break; }
+}
+const parts=id.split('-').filter(Boolean);
+if (parts.length>=3&&parts[0]==='vd') return parts[1]+'（音色设计）';
+if (parts.length>=2) return parts[0];
+return '';
+}
 const btnFetchVoices=document.getElementById('btnFetchVoices');
 function voiceStat(msg){
 const el=document.getElementById('voiceFetchStat');
@@ -1135,9 +1260,11 @@ sel.appendChild(ph);
 voices.forEach(v=>{
 const o=document.createElement('option');
 o.value=String(v.voice_id);
-o.textContent=String(v.voice_id)
+const nm=voiceDisplayName(v);
+o.textContent=(nm?nm+' · ':'')+String(v.voice_id)
 +(v.status&&v.status!=='OK'?'（状态 '+v.status+'）':'')
 +(v.gmt_create?' · '+String(v.gmt_create).slice(0,16):'');
+if (v.voice_prompt) o.title=String(v.voice_prompt);
 sel.appendChild(o);
 });
 const cur=document.getElementById(sel.dataset.target).value.trim();
