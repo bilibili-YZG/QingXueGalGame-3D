@@ -486,6 +486,36 @@ next.reset().fadeIn(0.35).play();
 if (o.curAnim && o.actions[o.curAnim]) o.actions[o.curAnim].fadeOut(0.35);
 o.curAnim=name;
 }
+// 待机动画重定向：李佳瑜模型没有待机，借张宁远 Idle_3。
+// 两模型同为 Mixamo 骨骼（骨骼名一致，GLTFLoader 已去掉冒号），轨道名直接对得上；
+// 只借旋转轨道 + Hips 位移（按双方 Hips 静息高度比例缩放），
+// 其余骨骼位移不借，避免把对方骨长/站姿比例套过来导致拉伸。
+let donorIdle=null; // {clip, hipsY}
+function ensureRetargetedIdle(o){
+if (!donorIdle || o.hasOwnIdle || o.idleRetargeted || !o.mixer) return;
+const ratio=(o.hipsRestY>0 && donorIdle.hipsY>0)? o.hipsRestY/donorIdle.hipsY : 1;
+const tracks=[];
+for (const t of donorIdle.clip.tracks){
+if (t.name.endsWith('.quaternion')) tracks.push(t.clone());
+else if (t.name.endsWith('Hips.position')){
+const c=t.clone();
+for (let i=0;i<c.values.length;i++) c.values[i]*=ratio;
+tracks.push(c);
+}
+}
+if (!tracks.length) return;
+const clip=new THREE.AnimationClip('Idle_3_retargeted', donorIdle.clip.duration, tracks);
+const act=o.mixer.clipAction(clip);
+act.timeScale=MODEL_ANIM_SPEED.idle||1;
+o.actions.idle=act;
+o.idleRetargeted=true;
+o.idleSource='retargeted';
+// 若当前正拿说话手势兜底待机，立刻切到借来的待机（走路/说话中则等自然切回）
+if (o.curAnim==='idle'){
+act.reset().fadeIn(0.35).play();
+if (o.actions.talk) o.actions.talk.fadeOut(0.35);
+}
+}
 for (const ch of CHARACTERS){
 if (!ch.model) continue;
 const o=charObjs[ch.id];
@@ -507,6 +537,7 @@ if (n.isMesh){ n.castShadow=true; n.receiveShadow=true; n.frustumCulled=false;
    if ('metalness' in m) m.metalness=0;
    modelMats.push(m); }
 }
+if (n.name.endsWith('Hips')) o.hipsRestY=n.position.y;
 if (n.name.endsWith('LeftFoot')) o.footL=n;
 if (n.name.endsWith('RightFoot')) o.footR=n;
 if (n.name.endsWith('LeftUpLeg')) o.upLegL=n;
@@ -529,47 +560,33 @@ applyModelBright();
 o.mixer=new THREE.AnimationMixer(model);
 o.actions={};
 const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
-const clips={ idle:pick('Idle_3','Idle_15','Talk_with_Hands_Open'), talk:pick('Talk_with_Hands_Open'), // 李佳瑜模型无待机动画，用说话手势兜底待机
+const ownIdle=pick('Idle_3','Idle_15');
+o.hasOwnIdle=!!ownIdle;
+o.idleSource=ownIdle?'own':'talk-fallback'; // 无待机者先说话兜底，捐赠待机到位后 ensureRetargetedIdle 替换
+const clips={ idle:ownIdle||pick('Talk_with_Hands_Open'), talk:pick('Talk_with_Hands_Open'),
 walk:pick('Walking_Woman','Walking'), run:pick('Running','run_fast_5_inplace'), jump:pick('Happy_jump_f') };
 for (const k in clips) if (clips[k]){ o.actions[k]=o.mixer.clipAction(clips[k]); o.actions[k].timeScale=MODEL_ANIM_SPEED[k]||1; }
 o.curAnim=null;
 playModelAnim(o,'idle');
+if (ownIdle && !donorIdle){
+donorIdle={clip:ownIdle, hipsY:o.hipsRestY};
+for (const c2 of CHARACTERS) ensureRetargetedIdle(charObjs[c2.id]);
+} else ensureRetargetedIdle(o);
 // 模型到位后按人物表现开关决定显模型还是立绘（加载失败则一直立绘兜底）
 o.modelReady=true;
 applyCharMode();
 }, undefined, err=>{ console.warn('模型加载失败，保留立绘', ch.id, err); });
 }
 
-/* ================= 主角小人（固定第三人称，无视角切换） ================= */
-const viewMode='third';
-const avatarGroup=new THREE.Group();
-const avatarShadow=new THREE.Mesh(new THREE.CircleGeometry(.5,24),
-new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:.32,depthWrite:false}));
-avatarShadow.rotation.x=-Math.PI/2; avatarShadow.position.y=0.015; avatarShadow.scale.set(1.15,.62,1);
-avatarGroup.add(avatarShadow);
-// 主角是半身立绘面片，原 1.35m 高太大了；调小到与 1.6m 角色模型协调。
-// 性别比例：男性高一点宽一点，女性矮约 9cm、纤细一点（设置改性别即时生效）
-const AVA_SIZE={ m:{h:1.04,w:1.0,eye:1.66}, f:{h:0.95,w:0.88,eye:1.52} };
-// 眼高：女性与约 1.6m 的角色平视，男性略高一点、微微俯视；改性别热改变即时生效
-let EYE_H=AVA_SIZE.m.eye;
-let AVA_H=AVA_SIZE.m.h;
-const avatarMat=new THREE.MeshBasicMaterial({transparent:true,alphaTest:.08,side:THREE.DoubleSide,opacity:0});
-const avatarPlane=new THREE.Mesh(new THREE.PlaneGeometry(880/800,1),avatarMat);
-avatarGroup.add(avatarPlane);
-function applyAvatarScale(){
-const sz=AVA_SIZE[profile.gender==='f'?'f':'m']; AVA_H=sz.h; EYE_H=sz.eye;
-avatarPlane.scale.set(AVA_H*sz.w,AVA_H,1);
-avatarPlane.position.y=AVA_H/2+0.02;
+/* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
+const viewMode='first';
+// 眼高：女性 1.52 与约 1.6m 的角色平视，男性 1.66 略高一点、微微俯视；
+// 设置里点性别即热改变眼高，保存后与档案一致（关设置未保存会还原）
+const EYE_H_BY_GENDER={ m:1.66, f:1.52 };
+let EYE_H=EYE_H_BY_GENDER[profile.gender==='f'?'f':'m'];
+function applyEyeHeight(gender){
+EYE_H=EYE_H_BY_GENDER[gender==='f'?'f':'m'];
 }
-applyAvatarScale();
-avatarGroup.visible=true;
-scene.add(avatarGroup);
-function loadAvatarTex(){
-const url=REMOTE_BASE+(profile.gender==='f'?'spr_playerx_cas_nrm.webp':'spr_player_cas_nrm.webp');
-texLoader.load(url,t=>{ t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8;
-avatarMat.map=t; avatarMat.opacity=1; avatarMat.needsUpdate=true; });
-}
-loadAvatarTex();
 function groundY(x){ return Math.abs(x)>3.6?0.14:0; } // 人行道高 0.14，马路 0
 
 /* ================= 玩家移动与视角 ================= */
@@ -768,24 +785,10 @@ const gy=groundY(player.pos.x);
 const eyeY=gy + (EYE_H-0.57*crouchAmt) + jumpY;
 bobT += dt*(moving&&grounded?speed*1.7:0);
 const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
-// 主角小人跟随（脚底贴地，蹲下压低）
-avatarGroup.position.set(player.pos.x, gy+jumpY, player.pos.z);
-avatarPlane.rotation.y=Math.atan2(camera.position.x-player.pos.x,camera.position.z-player.pos.z);
-avatarPlane.scale.y=AVA_H*(1-0.28*crouchAmt);
-avatarPlane.position.y=(AVA_H/2+0.02)*(1-0.28*crouchAmt);
+// 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
-if (viewMode==='third'){
-// 固定第三人称：相机在身后略上方（别太高太远，不然主角只剩头、角色变小）
-const back=2.7, up=0.55;
-const cx=THREE.MathUtils.clamp(player.pos.x+sin*back*Math.cos(player.pitch),-6.9,6.9);
-const cz=player.pos.z+cos*back*Math.cos(player.pitch);
-const cy=Math.max(0.45, eyeY+up+Math.sin(-player.pitch)*back*0.6);
-camera.position.set(cx,cy,cz);
-camera.lookAt(player.pos.x-sin*1.5, eyeY-0.08, player.pos.z-cos*1.5);
-} else {
 camera.position.set(player.pos.x, eyeY+bob, player.pos.z);
 camera.rotation.y=player.yaw; camera.rotation.x=player.pitch;
-}
 // 聊着聊着走远了，自动结束对话
 if (talkingTo){
 const ch=CHARACTERS.find(c=>c.id===talkingTo);
@@ -1155,8 +1158,8 @@ function syncGenderBtns(){
 document.getElementById('genderM').classList.toggle('on',genderSel==='m');
 document.getElementById('genderF').classList.toggle('on',genderSel==='f');
 }
-document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns(); };
-document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); };
+document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns(); applyEyeHeight(genderSel); };
+document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); applyEyeHeight(genderSel); };
 function openSettings(required){
 unlockPointer();
 settingsRequired=!!required;
@@ -1197,7 +1200,7 @@ const vStat=document.getElementById('voiceFetchStat');
 if (vStat){ vStat.style.display='none'; vStat.textContent=''; }
 }
 document.getElementById('btnSettings').onclick=()=>openSettings(false);
-document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired) settingsMask.style.display='none'; };
+document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired){ settingsMask.style.display='none'; genderSel=profile.gender; syncGenderBtns(); applyEyeHeight(profile.gender); } };
 document.getElementById('btnSaveCfg').onclick=()=>{
 cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-ai.cn/v1',
 key:cleanApiKey(document.getElementById('cfgKey').value),
@@ -1206,7 +1209,7 @@ if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElem
 profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel };
 profileSet=true;
 localStorage.setItem('xyl3d_player',JSON.stringify(profile));
-loadAvatarTex(); applyAvatarScale();
+applyEyeHeight(profile.gender);
 prefs.sens=parseFloat(document.getElementById('cfgSens').value)||1;
 prefs.quality=document.getElementById('cfgQuality').value;
 prefs.charMode=document.getElementById('cfgCharMode').value==='sprite'?'sprite':'model'; applyCharMode();
@@ -1843,5 +1846,5 @@ get viewMode(){return viewMode;}, tryJump,
 get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
-get prefs(){return prefs;}, speakLine, stopVoice, saveState, avatarGroup, avatarMat,
+get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;},
 get talkingTo(){return talkingTo;}};
