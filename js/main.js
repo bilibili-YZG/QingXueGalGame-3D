@@ -529,7 +529,7 @@ applyModelBright();
 o.mixer=new THREE.AnimationMixer(model);
 o.actions={};
 const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
-const clips={ idle:pick('Idle_3','Idle_15'), talk:pick('Talk_with_Hands_Open'),
+const clips={ idle:pick('Idle_3','Idle_15','Talk_with_Hands_Open'), talk:pick('Talk_with_Hands_Open'), // 李佳瑜模型无待机动画，用说话手势兜底待机
 walk:pick('Walking_Woman','Walking'), run:pick('Running','run_fast_5_inplace'), jump:pick('Happy_jump_f') };
 for (const k in clips) if (clips[k]){ o.actions[k]=o.mixer.clipAction(clips[k]); o.actions[k].timeScale=MODEL_ANIM_SPEED[k]||1; }
 o.curAnim=null;
