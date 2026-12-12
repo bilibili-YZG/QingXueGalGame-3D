@@ -23,7 +23,7 @@ return REMOTE_BASE + ch.remotePrefix + expr + '.webp';
 /* ================= 状态 ================= */
 const aff = Object.assign({znyx:10, cyjg:15, ljy:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
 const histories = { znyx:[], cyjg:[], ljy:[]}; // 每人对话上下文（AI 模式）
-let cfg = Object.assign({base:'https://api.agnes-ai.cn/v1', key:'', model:'agnes-3.0-flash'},
+let cfg = Object.assign({base:'https://api.deepseek.com/v1', key:'', model:'deepseek-chat'},
 JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
 // 玩家档案：名字+性别（原版开局命名选性别），没填过 profileSet=false，进游戏前先补
 let profileSet = !!localStorage.getItem('xyl3d_player');
@@ -1202,9 +1202,9 @@ if (vStat){ vStat.style.display='none'; vStat.textContent=''; }
 document.getElementById('btnSettings').onclick=()=>openSettings(false);
 document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired){ settingsMask.style.display='none'; genderSel=profile.gender; syncGenderBtns(); applyEyeHeight(profile.gender); } };
 document.getElementById('btnSaveCfg').onclick=()=>{
-cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.agnes-ai.cn/v1',
+cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.deepseek.com/v1',
 key:cleanApiKey(document.getElementById('cfgKey').value),
-model:document.getElementById('cfgModel').value.trim()||'agnes-3.0-flash'};
+model:document.getElementById('cfgModel').value.trim()||'deepseek-chat'};
 if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElementById('cfgKey').focus(); return; }
 profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel };
 profileSet=true;
