@@ -337,7 +337,8 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 // 待机放慢=轻微呼吸小幅晃；走路略快=小碎步轻快；跑步略快=活泼；说话手势略慢更自然
 const MODEL_ANIM_SPEED = { idle:0.8, talk:0.95, walk:1.2, run:1.15, jump:1 };
 // 脚尖外旋修正：Meshy 走/跑动画内八严重，给脚骨加外旋偏移（度），脚尖朝前微外八
-const FOOT_OUT_DEG = 16;
+// 待机/说话原动画脚尖本就朝前微外八，只需小修正；走/跑内八重，用大修正
+const FOOT_OUT_DEG = { idle:6, talk:6, walk:16, run:16, jump:6 };
 function applyCharMode(){
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
@@ -1505,11 +1506,18 @@ if (o.model){
  let dy=targetYaw-o.model.rotation.y;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
  o.model.rotation.y+=dy*Math.min(1,dt*4);
+ // mixer 更新前先还原脚骨到上一帧动画姿态：否则 mixer 会把叠加的外旋偏移
+ // 当成原始姿态保留，偏移被重复叠加一遍（实测 16° 变 32°，脚尖外翻过头像反着）
+ if (o.footSaved){ o.footL.quaternion.copy(o.footSaved[0]); o.footR.quaternion.copy(o.footSaved[1]); }
  if (o.mixer) o.mixer.update(dt);
- // 脚尖外旋修正内八（mixer 每帧覆写骨骼姿态，故在 update 后叠加偏移）
+ // 脚尖外旋修正内八（在 mixer update 后叠加偏移，下一帧更新前还原）
  if (o.footL && o.footR){
+   o.footSaved=[o.footL.quaternion.clone(), o.footR.quaternion.clone()];
+   // 按当前动画选修正角并平滑过渡，避免切动画时脚尖跳变
+   const targetDeg=window.__footOutDeg??(FOOT_OUT_DEG[o.curAnim]??6);
+   o.footDegCur=(o.footDegCur??targetDeg)+(targetDeg-(o.footDegCur??targetDeg))*Math.min(1,dt*6);
    // 世界竖轴换算到脚骨本地轴再外旋（脚骨本地 Y 不是竖轴，直接绕 Y 无效）
-   const a=THREE.MathUtils.degToRad(window.__footOutDeg??FOOT_OUT_DEG);
+   const a=THREE.MathUtils.degToRad(o.footDegCur);
    for (const [foot,sign] of [[o.footL,1],[o.footR,-1]]){
      const qw=new THREE.Quaternion(); foot.getWorldQuaternion(qw);
      const axis=new THREE.Vector3(0,1,0).applyQuaternion(qw.invert()).normalize();
