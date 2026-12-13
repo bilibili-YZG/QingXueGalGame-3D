@@ -40,43 +40,209 @@ const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, prefs.voices||{});
-const LANGS={zh:{name:'中文',hint:'zh',boost:'Chinese'},ja:{name:'日语',hint:'ja',boost:'Japanese'},
-en:{name:'英语',hint:'en',boost:'English'},ko:{name:'韩语',hint:'ko',boost:'Korean'}};
+const LANGS={zh:{name:'简体中文',hint:'zh',boost:'Chinese'},'zh-Hant':{name:'繁體中文',hint:'zh',boost:'Chinese'},
+ja:{name:'日语',hint:'ja',boost:'Japanese'},en:{name:'英语',hint:'en',boost:'English'},
+ko:{name:'韩语',hint:'ko',boost:'Korean'},fr:{name:'法语',hint:'fr',boost:'French'},
+de:{name:'德语',hint:'de',boost:'German'},es:{name:'西班牙语',hint:'es',boost:'Spanish'},
+ru:{name:'俄语',hint:'ru',boost:'Russian'}};
 function langOf(c){ return LANGS[c]?c:'zh'; }
+/* 全局文字语言：界面 + 台词统一（prefs.textLang，中/日/英/韩，持久化在 xyl3d_prefs）。
+   静态界面文案按中文原文查表翻译，原文存 WeakMap，切换语言随时可逆；角色名/台词内容不动。 */
+const UI_I18N={
+'⚙ AI 设置':['⚙ AI 設定','⚙ AI Settings','⚙ AI 설정'],
+'📖 剧情记录':['📖 ストーリーログ','📖 Story Log','📖 스토리 기록'],
+'🧑 主角':['🧑 主人公','🧑 Protagonist','🧑 주인공'],
+'⚡ 体力':['⚡ スタミナ','⚡ Stamina','⚡ 체력'],
+'跑':['走る','Run','달리기'],'蹲':['しゃがむ','Crouch','웅크리기'],'跳':['跳ぶ','Jump','점프'],
+'香肠':['ソーセージ','Sausage','소시지'],'铃铛':['ベル','Bell','벨'],'互动':['インタラクト','Interact','상호작용'],
+'摸':['なでる ','Pet ','쓰다듬기 '],'站起':['立つ','Stand','일어서기'],
+'💗 好感度':['💗 好感度','💗 Affection','💗 호감도'],
+'▼ 点击继续':['▼ クリックで続く','▼ Click to continue','▼ 클릭하여 계속'],
+'🎙 语音生成中…':['🎙 音声生成中…','🎙 Generating voice…','🎙 음성 생성 중…'],
+'🎙 语音生成中 ':['🎙 音声生成中 ','🎙 Generating voice ','🎙 음성 생성 중 '],
+'发送':['送信','Send','보내기'],'🌭 喂香肠':['🌭 ソーセージをあげる','🌭 Feed sausage','🌭 소시지 주기'],
+'🎁 送礼物':['🎁 プレゼント','🎁 Gift','🎁 선물'],'离开':['離れる','Leave','떠나기'],
+'下一句':['次へ','Next','다음'],
+'学院路物语':['学院路物語','Xueyuan Road Story','학원로 이야기'],
+'3 D 预 览 版':['3 D プレビュー版','3 D Preview','3 D 미리보기'],
+'开 始 漫 步':['散歩を始める','Start Strolling','산책 시작'],
+'⛶ 全屏游玩':['⛶ フルスクリーン','⛶ Fullscreen','⛶ 전체화면'],
+'展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key':['展示版 · セリフは全てAI生成、入る前に自分のAPI Keyを入力してください','Preview build · Every line is AI-generated; enter your own API Key first','미리보기 버전 · 모든 대사는 AI 생성, 입장 전 본인 API Key 입력 필요'],
+'放学后的学院路口，张宁远、常一江、李佳瑜、陈天睿都在街边。':['放課後の学院路、張寧遠・常一江・李佳瑜・陳天睿が通りにいる。','After school on Xueyuan Road, Zhang Ningyuan, Chang Yijiang, Li Jiayu and Chen Tianrui are on the street.','방과 후 학원로, 장닝위안·창이장·리자위·천톈루이가 거리에 있다.'],
+'移动 ·':['移動 ·','move ·','이동 ·'],'奔跑（耗体力） ·':['ダッシュ（スタミナ消費） ·','run (uses stamina) ·','달리기(체력 소모) ·'],
+'跳 ·':['跳ぶ ·','jump ·','점프 ·'],'互动（骑自行车🚲，骑行中':['インタラクト（自転車🚲、走行中','interact (ride the bike 🚲, while riding','상호작용(자전거🚲, 주행 중'],
+'铃铛） ·':['ベル） ·','bell) ·','벨) ·'],
+'蹲下潜行（Ctrl 也可，但 Ctrl+W 是浏览器关页快捷键拦不住，别用）':['しゃがんで隠れる（Ctrlも可、ただしCtrl+Wはブラウザを閉じるので使わないで）','crouch/sneak (Ctrl works too, but Ctrl+W closes the tab—avoid it)','웅크려 숨기(Ctrl도 가능, 단 Ctrl+W는 탭을 닫으니 쓰지 마세요)'],
+'点击画面锁定鼠标':['画面クリックでマウスロック','Click to lock mouse','화면 클릭해 마우스 잠금'],
+'移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· 第一人称视角':['移動で視点回転（Escで解除、Alt長押しでマウス表示・離すと再ロック）· 一人称視点','move to look around (Esc releases, hold Alt for cursor, release to re-lock) · first person','움직여 시점 회전(Esc 해제, Alt 길게 눌러 마우스 표시·놓으면 재잠금) · 1인칭 시점'],
+'走近人物按':['キャラに近づいて','Walk up to a character and press','캐릭터에게 다가가'],
+'对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按':['で会話 · 猫をなでる/座る/自販機/木を揺らす/店でプレゼントも','to talk · petting cats / sitting / vending machine / shaking trees / buying gifts also use','대화 · 고양이 쓰다듬기/앉기/자판기/나무 흔들기/선물 사기도'],
+'（看底部提示）·':['（下のヒント参照）·','(see prompt below) ·','(아래 안내 참조) ·'],
+'喂小猫香肠':['猫にソーセージをあげる','feed the cat a sausage','고양이에게 소시지 주기'],
+'移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是':['モバイル：左下スティックで移動、ドラッグで視点回転；右下の大ボタンは','Mobile: left stick to move, drag to look; the big bottom-right button is','모바일: 왼쪽 아래 스틱 이동, 드래그로 시점 회전; 오른쪽 아래 큰 버튼은'],
+'互动键':['インタラクトボタン','the interact button','상호작용 버튼'],
+'（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边':['（キャラ/猫/自販機/自転車に近づくと光って文字が変わる、タップで会話/なでる/購入/乗車）、隣は','(lights up and changes label near characters/cats/vending machines/bikes; tap to talk/pet/buy/ride), beside it','(캐릭터/고양이/자판기/자전거에 가까우면 빛나며 글자가 바뀜, 탭해 대화/쓰다듬기/구매/탑승), 옆은'],
+'香肠键':['ソーセージボタン','the sausage button','소시지 버튼'],
+'喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下':['猫にあげる（自転車ではベル）、上は跳ぶ/走る/しゃがむ；会話中は右下の','to feed the cat (bell while riding), jump/run/crouch above; during dialogue the bottom-right','고양이 먹이기(자전거에선 벨), 위는 점프/달리기/웅크리기; 대화 중 오른쪽 아래'],
+'按钮推进台词':['ボタンでセリフを進める','button advances lines','버튼으로 대사 진행'],
+'🧑 主角面板':['🧑 主人公パネル','🧑 Protagonist Panel','🧑 주인공 패널'],
+'关闭':['閉じる','Close','닫기'],'保存':['保存','Save','저장'],
+'你的名字':['あなたの名前','Your name','당신의 이름'],'你的性别':['あなたの性別','Your gender','당신의 성별'],
+'♂ 男生':['♂ 男子','♂ Male','♂ 남자'],'♀ 女生':['♀ 女子','♀ Female','♀ 여자'],
+'接口地址 Base':['API Base URL','API Base URL','API Base URL'],
+'模型':['モデル','Model','모델'],'获取模型列表':['モデル一覧を取得','Fetch model list','모델 목록 가져오기'],
+'进入全屏':['フルスクリーン','Enter fullscreen','전체화면'],'强制横屏':['横画面に強制','Force landscape','가로 화면 강제'],
+'🎮 操作与画质':['🎮 操作と画質','🎮 Controls & Graphics','🎮 조작 및 화질'],
+'视角灵敏度':['視点感度','Look sensitivity','시점 감도'],'画质':['画質','Graphics quality','화질'],
+'高（清晰+阴影）':['高（鮮明+影）','High (sharp + shadows)','높음(선명+그림자)'],
+'中（均衡）':['中（バランス）','Medium (balanced)','중간(균형)'],
+'低（流畅省电）':['低（滑らか省電力）','Low (smooth, saves battery)','낮음(부드럽고 절전)'],
+'人物表现':['キャラ表示','Character rendering','캐릭터 표현'],
+'3D 模型（有模型的用真模型，其余立绘）':['3Dモデル（あるキャラは実モデル、他は立ち絵）','3D models (real models where available, sprites otherwise)','3D 모델(있는 캐릭터는 실모델, 나머지는 스탠딩)'],
+'立绘（全部纸片人）':['立ち絵（全員ペーパー）','Sprites (all paper characters)','스탠딩(전부 종이 캐릭터)'],
+'时段':['時間帯','Time of day','시간대'],'🌇 黄昏':['🌇 夕暮れ','🌇 Dusk','🌇 황혼'],
+'☀️ 白天':['☀️ 昼','☀️ Day','☀️ 낮'],'🌙 夜晚（路灯亮起）':['🌙 夜（街灯点灯）','🌙 Night (streetlights on)','🌙 밤(가로등 점등)'],
+'天气':['天気','Weather','날씨'],'晴':['晴れ','Clear','맑음'],'🌧 下雨':['🌧 雨','🌧 Rain','🌧 비'],'❄️ 下雪':['❄️ 雪','❄️ Snow','❄️ 눈'],
+'显示角色名称':['キャラ名表示','Show character names','캐릭터 이름 표시'],
+'显示（头顶名字牌）':['表示（頭上ネームプレート）','Show (nameplates overhead)','표시(머리 위 이름표)'],
+'隐藏（不显示头顶名称）':['非表示（頭上の名前なし）','Hide (no overhead names)','숨기기(머리 위 이름 없음)'],
+'对话框位置':['ダイアログ位置','Dialogue box position','대화창 위치'],
+'上方（默认，不挡角色脸）':['上（デフォルト、顔を隠さない）','Top (default, keeps faces visible)','위(기본, 얼굴 가리지 않음)'],
+'中间':['中央','Middle','가운데'],'下方':['下','Bottom','아래'],
+'手机摇杆':['モバイルスティック','Mobile joystick','모바일 스틱'],
+'开启（左下虚拟摇杆移动）':['オン（左下バーチャルスティック）','On (bottom-left virtual stick)','켜기(왼쪽 아래 가상 스틱)'],
+'关闭（隐藏摇杆）':['オフ（スティック非表示）','Off (hide stick)','끄기(스틱 숨기기)'],
+'文字语言（界面 + 台词）':['文字言語（UI + セリフ）','Text language (UI + dialogue)','텍스트 언어(UI + 대사)'],
+'中文':['中文','中文','中文'],'日语':['日本語','日本語','日本語'],'英语':['English','English','English'],'韩语':['한국어','한국어','한국어'],
+'🎵 环境音效':['🎵 環境音','🎵 Ambient sound','🎵 환경음'],'音效开关':['効果音スイッチ','Sound effects','효과음 스위치'],
+'开（脚步/点击/鸟叫/猫狗…）':['オン（足音/クリック/鳥/猫犬…）','On (footsteps/clicks/birds/cats & dogs…)','켜기(발소리/클릭/새/고양이·개…)'],
+'关（静音）':['オフ（ミュート）','Off (mute)','끄기(음소거)'],'音效音量':['効果音音量','SFX volume','효과음 볼륨'],
+'🔊 AI 语音（角色开口说话）':['🔊 AI音声（キャラが喋る）','🔊 AI Voice (characters speak)','🔊 AI 음성(캐릭터가 말함)'],
+'语音开关':['音声スイッチ','Voice on/off','음성 스위치'],
+'开（AI 语音朗读台词）':['オン（AI音声でセリフ読み上げ）','On (AI voice reads lines)','켜기(AI 음성으로 대사 읽기)'],
+'关':['オフ','Off','끄기'],'语音服务商':['音声プロバイダ','Voice provider','음성 제공자'],
+'阿里云百炼 CosyVoice（可自定义音色）':['Alibaba Bailian CosyVoice（カスタム音声可）','Alibaba Bailian CosyVoice (custom voices)','알리바바 바이롄 CosyVoice(커스텀 음성 가능)'],
+'OpenAI 兼容 /audio/speech':['OpenAI互換 /audio/speech','OpenAI-compatible /audio/speech','OpenAI 호환 /audio/speech'],
+'语音开口语言':['音声言語','Spoken language','음성 언어'],
+'语音接口地址 Base':['音声API Base URL','Voice API Base URL','음성 API Base URL'],
+'语音 API Key（不填则用上面的 Key）':['音声API Key（空なら上のKey使用）','Voice API Key (blank = use the key above)','음성 API Key(비우면 위 Key 사용)'],
+'语音模型':['音声モデル','Voice model','음성 모델'],
+'张宁远音色 ID':['張寧遠の音声ID','Zhang Ningyuan voice ID','장닝위안 음성 ID'],
+'常一江音色 ID':['常一江の音声ID','Chang Yijiang voice ID','창이장 음성 ID'],
+'李佳瑜音色 ID':['李佳瑜の音声ID','Li Jiayu voice ID','리자위 음성 ID'],
+'陈天睿音色 ID':['陳天睿の音声ID','Chen Tianrui voice ID','천톈루이 음성 ID'],
+'临云初晓音色 ID':['臨云初晓の音声ID','Lin Yun Chuxiao voice ID','린윈추샤오 음성 ID'],
+'▶ 试听':['▶ 試聴','▶ Preview','▶ 미리듣기'],
+'🎙 获取我的音色列表':['🎙 自分の音声一覧を取得','🎙 Fetch my voice list','🎙 내 음성 목록 가져오기'],
+'🔊 试听一句':['🔊 一言試聴','🔊 Preview a line','🔊 한 문장 미리듣기'],
+'🗑 重置存档（清进度/档案/记录，保留 API 配置）':['🗑 セーブリセット（進行/プロフィール/ログ削除、API設定は保持）','🗑 Reset save (clear progress/profile/log, keep API settings)','🗑 세이브 리셋(진행/프로필/기록 삭제, API 설정 유지)'],
+'请旋转设备横屏游玩':['デバイスを横向きにしてください','Please rotate to landscape','기기를 가로로 돌려주세요'],
+'学院路的黄昏，横屏看才完整。':['学院路の夕暮れは横画面でこそ。','The dusk of Xueyuan Road deserves landscape.','학원로의 황혼은 가로 화면으로 봐야 완성됩니다.'],
+'转到横屏后会自动继续。':['横向きにすると自動で続きます。','It continues automatically in landscape.','가로로 돌리면 자동으로 계속됩니다.'],
+'🔑 先填 API 才能开始':['🔑 まずAPIを入力してください','🔑 Enter your API first','🔑 먼저 API를 입력하세요'],
+'先告诉她们你是谁':['まずあなたが誰か教えて','Tell them who you are first','먼저 당신이 누구인지 알려주세요'],
+'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。':['KeyはこのブラウザのlocalStorageにのみ保存され、入力したAPIへ直接接続します。サーバーは経由しません。','Your key stays in this browser\'s localStorage and connects directly to your API. No server in between.','Key는 이 브라우저의 localStorage에만 저장되며 입력한 API에 직접 연결됩니다. 서버를 거치지 않습니다.'],
+'每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。':['セリフは全てAI生成なので、開始前にAPI入力が必須です。名前が空なら「転校生」。KeyはこのブラウザのlocalStorageにのみ保存されます。','Every line is AI-generated, so an API key is required before starting. Blank name = "Transfer Student". Your key stays in this browser\'s localStorage.','모든 대사는 AI 생성이므로 시작 전 API 입력이 필수입니다. 이름이 비면 「전학생」. Key는 이 브라우저의 localStorage에만 저장됩니다.'],
+'填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。':['名前と性別を入れると、彼女たちが呼び方を知ります。空なら「転校生」。','Enter a name and gender so they know how to address you. Blank name = "Transfer Student".','이름과 성별을 입력하면 그녀들이 부르는 법을 압니다. 비우면 「전학생」.'],
+'💬<br>说话':['💬<br>話す','💬<br>Talk','💬<br>대화'],'🐱<br>摸猫':['🐱<br>なでる','🐱<br>Pet cat','🐱<br>쓰다듬기'],
+'🥤<br>买饮料':['🥤<br>飲み物を買う','🥤<br>Buy drink','🥤<br>음료 사기'],'🪑<br>坐下':['🪑<br>座る','🪑<br>Sit','🪑<br>앉기'],
+'🌳<br>摇树':['🌳<br>木を揺らす','🌳<br>Shake tree','🌳<br>나무 흔들기'],'💡<br>路灯':['💡<br>街灯','💡<br>Lamp','💡<br>가로등'],
+'🎁<br>进店':['🎁<br>店に入る','🎁<br>Enter shop','🎁<br>가게 들어가기'],'🚲<br>上车':['🚲<br>乗る','🚲<br>Ride','🚲<br>타기'],
+'🚲<br>下车':['🚲<br>降りる','🚲<br>Get off','🚲<br>내리기'],'📚<br>翻书':['📚<br>本を開く','📚<br>Read','📚<br>책 보기'],
+};
+const UI_PLACEHOLDERS={
+'自由输入，和她说点什么…':['自由入力、彼女に何か言ってみて…','Type freely, say something to her…','자유 입력, 그녀에게 말해보세요…'],
+'转校生（不填就叫这个）':['転校生（空ならこれ）','Transfer Student (default)','전학생(비우면 이 이름)'],
+'sk-…（只存在你自己的浏览器里）':['sk-…（自分のブラウザにのみ保存）','sk-… (stored only in your browser)','sk-…(본인 브라우저에만 저장)'],
+'百炼的 Key 填这里':['BailianのKeyをここに','Put your Bailian key here','바이롄 Key를 여기에'],
+'声音复刻/设计返回的音色 ID':['音声クローン/デザインの音声ID','Voice ID from cloning/design','음성 복제/디자인 음성 ID'],
+};
+const UI_I18N2={fr:{"⚙ AI 设置":"⚙ Réglages IA","📖 剧情记录":"📖 Journal","🧑 主角":"🧑 Héros","⚡ 体力":"⚡ Endurance","跑":"Courir","蹲":"S'accroupir","跳":"Sauter","香肠":"Saucisse","铃铛":"Cloche","互动":"Interagir","摸":"Caresser ","站起":"Se lever","💗 好感度":"💗 Affection","▼ 点击继续":"▼ Cliquez pour continuer","🎙 语音生成中…":"🎙 Génération vocale…","🎙 语音生成中 ":"🎙 Génération vocale ","发送":"Envoyer","🌭 喂香肠":"🌭 Donner une saucisse","🎁 送礼物":"🎁 Cadeau","离开":"Partir","下一句":"Suivant","学院路物语":"Histoire de la rue Xueyuan","3 D 预 览 版":"Aperçu 3D","开 始 漫 步":"Commencer la balade","⛶ 全屏游玩":"⛶ Plein écran","展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key":"Version démo · Chaque réplique est générée par IA, entrez votre clé API","放学后的学院路口，张宁远、常一江、李佳瑜、陈天睿都在街边。":"Après les cours, Zhang Ningyuan, Chang Yijiang, Li Jiayu et Chen Tianrui sont dans la rue.","移动 ·":"se déplacer ·","奔跑（耗体力） ·":"courir (endurance) ·","跳 ·":"sauter ·","互动（骑自行车🚲，骑行中":"interagir (vélo 🚲, en roulant","铃铛） ·":"cloche) ·","蹲下潜行（Ctrl 也可，但 Ctrl+W 是浏览器关页快捷键拦不住，别用）":"s'accroupir/se cacher (Ctrl aussi, mais Ctrl+W ferme l'onglet)","点击画面锁定鼠标":"Cliquez pour verrouiller la souris","移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· 第一人称视角":"bougez pour regarder (Échap libère, Alt maintenu = curseur) · première personne","走近人物按":"Approchez un personnage et appuyez sur","对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按":"pour parler · caresser le chat/s'asseoir/distributeur/secouer l'arbre/cadeau aussi avec","（看底部提示）·":"(voir l'indication en bas) ·","喂小猫香肠":"nourrir le chat","移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是":"Mobile : joystick en bas à gauche, glisser pour regarder ; le gros bouton en bas à droite est","互动键":"le bouton d'interaction","（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边":"(s'allume près des personnages/chats/distributeurs/vélos, touchez pour parler/caresser/acheter/rouler), à côté","香肠键":"le bouton saucisse","喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下":"pour nourrir le chat (cloche à vélo), sauter/courir/s'accroupir au-dessus ; en dialogue, en bas à droite","按钮推进台词":"le bouton fait avancer les répliques","🧑 主角面板":"🧑 Panneau du héros","关闭":"Fermer","保存":"Enregistrer","你的名字":"Votre nom","你的性别":"Votre genre","♂ 男生":"♂ Garçon","♀ 女生":"♀ Fille","接口地址 Base":"URL de base API","模型":"Modèle","获取模型列表":"Récupérer les modèles","进入全屏":"Plein écran","强制横屏":"Forcer le paysage","🎮 操作与画质":"🎮 Contrôles et graphismes","视角灵敏度":"Sensibilité","画质":"Qualité graphique","高（清晰+阴影）":"Élevée (net + ombres)","中（均衡）":"Moyenne (équilibrée)","低（流畅省电）":"Faible (fluide, économe)","人物表现":"Rendu des personnages","3D 模型（有模型的用真模型，其余立绘）":"Modèles 3D (vrais modèles si dispo, sinon sprites)","立绘（全部纸片人）":"Sprites (tous en papier)","时段":"Moment","🌇 黄昏":"🌇 Crépuscule","☀️ 白天":"☀️ Jour","🌙 夜晚（路灯亮起）":"🌙 Nuit (lampadaires)","天气":"Météo","晴":"Clair","🌧 下雨":"🌧 Pluie","❄️ 下雪":"❄️ Neige","显示角色名称":"Afficher les noms","显示（头顶名字牌）":"Afficher (au-dessus de la tête)","隐藏（不显示头顶名称）":"Masquer","对话框位置":"Position du dialogue","上方（默认，不挡角色脸）":"Haut (défaut, visages visibles)","中间":"Milieu","下方":"Bas","手机摇杆":"Joystick mobile","开启（左下虚拟摇杆移动）":"Activé (joystick virtuel)","关闭（隐藏摇杆）":"Désactivé (masquer)","文字语言（界面 + 台词）":"Langue du texte (interface + dialogues)","中文":"中文","日语":"日本語","英语":"English","韩语":"한국어","🎵 环境音效":"🎵 Sons d'ambiance","音效开关":"Effets sonores","开（脚步/点击/鸟叫/猫狗…）":"Activés (pas/clics/oiseaux/chats et chiens…)","关（静音）":"Désactivés (muet)","音效音量":"Volume des effets","🔊 AI 语音（角色开口说话）":"🔊 Voix IA (les personnages parlent)","语音开关":"Voix activée","开（AI 语音朗读台词）":"Activée (la voix IA lit les répliques)","关":"Désactivée","语音服务商":"Fournisseur vocal","阿里云百炼 CosyVoice（可自定义音色）":"Alibaba Bailian CosyVoice (voix personnalisées)","OpenAI 兼容 /audio/speech":"Compatible OpenAI /audio/speech","语音开口语言":"Langue parlée","语音接口地址 Base":"URL de base voix","语音 API Key（不填则用上面的 Key）":"Clé API voix (vide = clé ci-dessus)","语音模型":"Modèle vocal","张宁远音色 ID":"ID voix Zhang Ningyuan","常一江音色 ID":"ID voix Chang Yijiang","李佳瑜音色 ID":"ID voix Li Jiayu","陈天睿音色 ID":"ID voix Chen Tianrui","临云初晓音色 ID":"ID voix Lin Yun Chuxiao","▶ 试听":"▶ Écouter","🎙 获取我的音色列表":"🎙 Récupérer mes voix","🔊 试听一句":"🔊 Écouter une phrase","🗑 重置存档（清进度/档案/记录，保留 API 配置）":"🗑 Réinitialiser (efface progression/profil/journal, garde l'API)","请旋转设备横屏游玩":"Veuillez tourner en paysage","学院路的黄昏，横屏看才完整。":"Le crépuscule de Xueyuan mérite le paysage.","转到横屏后会自动继续。":"Continue automatiquement en paysage.","🔑 先填 API 才能开始":"🔑 Entrez d'abord votre API","先告诉她们你是谁":"Dites-leur d'abord qui vous êtes","Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"La clé reste dans le localStorage de ce navigateur et se connecte directement à votre API, sans serveur.","每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Chaque réplique est générée par IA, une clé API est requise. Nom vide = « Nouvel élève ». La clé reste dans le localStorage.","填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。":"Entrez un nom et un genre pour qu'elles sachent comment vous appeler. Nom vide = « Nouvel élève ».","💬<br>说话":"💬<br>Parler","🐱<br>摸猫":"🐱<br>Caresser","🥤<br>买饮料":"🥤<br>Boisson","🪑<br>坐下":"🪑<br>S'asseoir","🌳<br>摇树":"🌳<br>Secouer","💡<br>路灯":"💡<br>Lampadaire","🎁<br>进店":"🎁<br>Entrer","🚲<br>上车":"🚲<br>Monter","🚲<br>下车":"🚲<br>Descendre","📚<br>翻书":"📚<br>Lire"},de:{"⚙ AI 设置":"⚙ KI-Einstellungen","📖 剧情记录":"📖 Story-Log","🧑 主角":"🧑 Protagonist","⚡ 体力":"⚡ Ausdauer","跑":"Laufen","蹲":"Ducken","跳":"Springen","香肠":"Wurst","铃铛":"Klingel","互动":"Interagieren","摸":"Streicheln ","站起":"Aufstehen","💗 好感度":"💗 Zuneigung","▼ 点击继续":"▼ Klicken zum Weiter","🎙 语音生成中…":"🎙 Stimme wird erzeugt…","🎙 语音生成中 ":"🎙 Stimme wird erzeugt ","发送":"Senden","🌭 喂香肠":"🌭 Wurst geben","🎁 送礼物":"🎁 Geschenk","离开":"Gehen","下一句":"Weiter","学院路物语":"Geschichte der Xueyuan-Straße","3 D 预 览 版":"3D-Vorschau","开 始 漫 步":"Spaziergang starten","⛶ 全屏游玩":"⛶ Vollbild","展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key":"Vorschau · Jede Zeile ist KI-generiert, eigenen API-Key eingeben","放学后的学院路口，张宁远、常一江、李佳瑜、陈天睿都在街边。":"Nach der Schule sind Zhang Ningyuan, Chang Yijiang, Li Jiayu und Chen Tianrui auf der Straße.","移动 ·":"bewegen ·","奔跑（耗体力） ·":"rennen (Ausdauer) ·","跳 ·":"springen ·","互动（骑自行车🚲，骑行中":"interagieren (Fahrrad 🚲, beim Fahren","铃铛） ·":"Klingel) ·","蹲下潜行（Ctrl 也可，但 Ctrl+W 是浏览器关页快捷键拦不住，别用）":"ducken/schleichen (Ctrl geht auch, aber Ctrl+W schließt den Tab)","点击画面锁定鼠标":"Klicken, um Maus zu sperren","移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· 第一人称视角":"bewegen zum Umsehen (Esc löst, Alt halten = Cursor) · Ego-Perspektive","走近人物按":"Geh zu einer Figur und drücke","对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按":"zum Reden · Katze streicheln/sitzen/Automat/Baum schütteln/Geschenk auch mit","（看底部提示）·":"(siehe Hinweis unten) ·","喂小猫香肠":"Katze füttern","移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是":"Mobil: Stick unten links, wischen zum Umsehen; der große Button unten rechts ist","互动键":"der Interaktions-Button","（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边":"(leuchtet bei Figuren/Katzen/Automaten/Fahrrädern, tippen zum Reden/Streicheln/Kaufen/Fahren), daneben","香肠键":"der Wurst-Button","喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下":"zum Füttern (Klingel beim Radfahren), oben springen/laufen/ducken; im Dialog unten rechts","按钮推进台词":"der Button blättert Zeilen weiter","🧑 主角面板":"🧑 Protagonisten-Panel","关闭":"Schließen","保存":"Speichern","你的名字":"Dein Name","你的性别":"Dein Geschlecht","♂ 男生":"♂ Junge","♀ 女生":"♀ Mädchen","接口地址 Base":"API Base URL","模型":"Modell","获取模型列表":"Modellliste holen","进入全屏":"Vollbild","强制横屏":"Querformat erzwingen","🎮 操作与画质":"🎮 Steuerung & Grafik","视角灵敏度":"Blickempfindlichkeit","画质":"Grafikqualität","高（清晰+阴影）":"Hoch (scharf + Schatten)","中（均衡）":"Mittel (ausgewogen)","低（流畅省电）":"Niedrig (flüssig, sparsam)","人物表现":"Figurendarstellung","3D 模型（有模型的用真模型，其余立绘）":"3D-Modelle (echte Modelle falls vorhanden, sonst Sprites)","立绘（全部纸片人）":"Sprites (alle Papierfiguren)","时段":"Tageszeit","🌇 黄昏":"🌇 Dämmerung","☀️ 白天":"☀️ Tag","🌙 夜晚（路灯亮起）":"🌙 Nacht (Straßenlaternen)","天气":"Wetter","晴":"Klar","🌧 下雨":"🌧 Regen","❄️ 下雪":"❄️ Schnee","显示角色名称":"Namen anzeigen","显示（头顶名字牌）":"Anzeigen (über dem Kopf)","隐藏（不显示头顶名称）":"Ausblenden","对话框位置":"Dialogbox-Position","上方（默认，不挡角色脸）":"Oben (Standard, Gesichter sichtbar)","中间":"Mitte","下方":"Unten","手机摇杆":"Mobiler Joystick","开启（左下虚拟摇杆移动）":"An (virtueller Stick)","关闭（隐藏摇杆）":"Aus (Stick ausblenden)","文字语言（界面 + 台词）":"Textsprache (UI + Dialoge)","中文":"中文","日语":"日本語","英语":"English","韩语":"한국어","🎵 环境音效":"🎵 Umgebungsgeräusche","音效开关":"Soundeffekte","开（脚步/点击/鸟叫/猫狗…）":"An (Schritte/Klicks/Vögel/Katzen & Hunde…)","关（静音）":"Aus (stumm)","音效音量":"Effektlautstärke","🔊 AI 语音（角色开口说话）":"🔊 KI-Stimme (Figuren sprechen)","语音开关":"Stimme an/aus","开（AI 语音朗读台词）":"An (KI-Stimme liest Zeilen)","关":"Aus","语音服务商":"Stimmanbieter","阿里云百炼 CosyVoice（可自定义音色）":"Alibaba Bailian CosyVoice (eigene Stimmen)","OpenAI 兼容 /audio/speech":"OpenAI-kompatibel /audio/speech","语音开口语言":"Gesprochene Sprache","语音接口地址 Base":"Stimm-API Base URL","语音 API Key（不填则用上面的 Key）":"Stimm-API-Key (leer = Key oben)","语音模型":"Stimmmodell","张宁远音色 ID":"Stimm-ID Zhang Ningyuan","常一江音色 ID":"Stimm-ID Chang Yijiang","李佳瑜音色 ID":"Stimm-ID Li Jiayu","陈天睿音色 ID":"Stimm-ID Chen Tianrui","临云初晓音色 ID":"Stimm-ID Lin Yun Chuxiao","▶ 试听":"▶ Anhören","🎙 获取我的音色列表":"🎙 Meine Stimmen holen","🔊 试听一句":"🔊 Satz anhören","🗑 重置存档（清进度/档案/记录，保留 API 配置）":"🗑 Zurücksetzen (Fortschritt/Profil/Log löschen, API behalten)","请旋转设备横屏游玩":"Bitte ins Querformat drehen","学院路的黄昏，横屏看才完整。":"Die Dämmerung der Xueyuan-Straße verdient Querformat.","转到横屏后会自动继续。":"Geht im Querformat automatisch weiter.","🔑 先填 API 才能开始":"🔑 Zuerst API eingeben","先告诉她们你是谁":"Sag ihnen zuerst, wer du bist","Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Der Key bleibt im localStorage dieses Browsers und verbindet direkt mit deiner API, ohne Server.","每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Jede Zeile ist KI-generiert, ein API-Key ist nötig. Leerer Name = „Neuer Schüler“. Der Key bleibt im localStorage.","填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。":"Name und Geschlecht eingeben, damit sie wissen, wie sie dich ansprechen. Leerer Name = „Neuer Schüler“.","💬<br>说话":"💬<br>Reden","🐱<br>摸猫":"🐱<br>Streicheln","🥤<br>买饮料":"🥤<br>Getränk","🪑<br>坐下":"🪑<br>Sitzen","🌳<br>摇树":"🌳<br>Schütteln","💡<br>路灯":"💡<br>Laterne","🎁<br>进店":"🎁<br>Betreten","🚲<br>上车":"🚲<br>Aufsteigen","🚲<br>下车":"🚲<br>Absteigen","📚<br>翻书":"📚<br>Lesen"},es:{"⚙ AI 设置":"⚙ Ajustes de IA","📖 剧情记录":"📖 Registro","🧑 主角":"🧑 Protagonista","⚡ 体力":"⚡ Resistencia","跑":"Correr","蹲":"Agacharse","跳":"Saltar","香肠":"Salchicha","铃铛":"Timbre","互动":"Interactuar","摸":"Acariciar ","站起":"Levantarse","💗 好感度":"💗 Afecto","▼ 点击继续":"▼ Clic para continuar","🎙 语音生成中…":"🎙 Generando voz…","🎙 语音生成中 ":"🎙 Generando voz ","发送":"Enviar","🌭 喂香肠":"🌭 Dar salchicha","🎁 送礼物":"🎁 Regalo","离开":"Salir","下一句":"Siguiente","学院路物语":"Historia de la calle Xueyuan","3 D 预 览 版":"Vista previa 3D","开 始 漫 步":"Empezar el paseo","⛶ 全屏游玩":"⛶ Pantalla completa","展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key":"Vista previa · Cada frase la genera la IA, introduce tu clave API","放学后的学院路口，张宁远、常一江、李佳瑜、陈天睿都在街边。":"Tras la escuela, Zhang Ningyuan, Chang Yijiang, Li Jiayu y Chen Tianrui están en la calle.","移动 ·":"moverse ·","奔跑（耗体力） ·":"correr (resistencia) ·","跳 ·":"saltar ·","互动（骑自行车🚲，骑行中":"interactuar (bicicleta 🚲, al montar","铃铛） ·":"timbre) ·","蹲下潜行（Ctrl 也可，但 Ctrl+W 是浏览器关页快捷键拦不住，别用）":"agacharse/ocultarse (Ctrl también, pero Ctrl+W cierra la pestaña)","点击画面锁定鼠标":"Clic para bloquear el ratón","移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· 第一人称视角":"muévete para mirar (Esc libera, Alt = cursor) · primera persona","走近人物按":"Acércate a un personaje y pulsa","对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按":"para hablar · acariciar al gato/sentarse/máquina/sacudir árbol/regalo también con","（看底部提示）·":"(ver aviso abajo) ·","喂小猫香肠":"alimentar al gato","移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是":"Móvil: joystick abajo a la izquierda, arrastra para mirar; el botón grande abajo a la derecha es","互动键":"el botón de interacción","（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边":"(se ilumina cerca de personajes/gatos/máquinas/bicis, toca para hablar/acariciar/comprar/montar), al lado","香肠键":"el botón salchicha","喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下":"para alimentar al gato (timbre en bici), arriba saltar/correr/agacharse; en diálogo, abajo a la derecha","按钮推进台词":"el botón avanza las frases","🧑 主角面板":"🧑 Panel del protagonista","关闭":"Cerrar","保存":"Guardar","你的名字":"Tu nombre","你的性别":"Tu género","♂ 男生":"♂ Chico","♀ 女生":"♀ Chica","接口地址 Base":"URL base de la API","模型":"Modelo","获取模型列表":"Obtener modelos","进入全屏":"Pantalla completa","强制横屏":"Forzar horizontal","🎮 操作与画质":"🎮 Controles y gráficos","视角灵敏度":"Sensibilidad","画质":"Calidad gráfica","高（清晰+阴影）":"Alta (nítido + sombras)","中（均衡）":"Media (equilibrada)","低（流畅省电）":"Baja (fluido, ahorra batería)","人物表现":"Renderizado","3D 模型（有模型的用真模型，其余立绘）":"Modelos 3D (reales si hay, si no sprites)","立绘（全部纸片人）":"Sprites (todos de papel)","时段":"Momento del día","🌇 黄昏":"🌇 Atardecer","☀️ 白天":"☀️ Día","🌙 夜晚（路灯亮起）":"🌙 Noche (farolas)","天气":"Clima","晴":"Despejado","🌧 下雨":"🌧 Lluvia","❄️ 下雪":"❄️ Nieve","显示角色名称":"Mostrar nombres","显示（头顶名字牌）":"Mostrar (sobre la cabeza)","隐藏（不显示头顶名称）":"Ocultar","对话框位置":"Posición del diálogo","上方（默认，不挡角色脸）":"Arriba (defecto, caras visibles)","中间":"Centro","下方":"Abajo","手机摇杆":"Joystick móvil","开启（左下虚拟摇杆移动）":"Activado (joystick virtual)","关闭（隐藏摇杆）":"Desactivado (ocultar)","文字语言（界面 + 台词）":"Idioma del texto (interfaz + diálogos)","中文":"中文","日语":"日本語","英语":"English","韩语":"한국어","🎵 环境音效":"🎵 Sonido ambiental","音效开关":"Efectos de sonido","开（脚步/点击/鸟叫/猫狗…）":"Activados (pasos/clics/pájaros/gatos y perros…)","关（静音）":"Desactivados (silencio)","音效音量":"Volumen de efectos","🔊 AI 语音（角色开口说话）":"🔊 Voz IA (los personajes hablan)","语音开关":"Voz sí/no","开（AI 语音朗读台词）":"Activada (la voz IA lee las frases)","关":"Desactivada","语音服务商":"Proveedor de voz","阿里云百炼 CosyVoice（可自定义音色）":"Alibaba Bailian CosyVoice (voces personalizadas)","OpenAI 兼容 /audio/speech":"Compatible con OpenAI /audio/speech","语音开口语言":"Idioma hablado","语音接口地址 Base":"URL base de voz","语音 API Key（不填则用上面的 Key）":"Clave API de voz (vacío = la de arriba)","语音模型":"Modelo de voz","张宁远音色 ID":"ID de voz Zhang Ningyuan","常一江音色 ID":"ID de voz Chang Yijiang","李佳瑜音色 ID":"ID de voz Li Jiayu","陈天睿音色 ID":"ID de voz Chen Tianrui","临云初晓音色 ID":"ID de voz Lin Yun Chuxiao","▶ 试听":"▶ Escuchar","🎙 获取我的音色列表":"🎙 Obtener mis voces","🔊 试听一句":"🔊 Escuchar una frase","🗑 重置存档（清进度/档案/记录，保留 API 配置）":"🗑 Reiniciar (borra progreso/perfil/registro, guarda la API)","请旋转设备横屏游玩":"Gira a horizontal","学院路的黄昏，横屏看才完整。":"El atardecer de Xueyuan merece horizontal.","转到横屏后会自动继续。":"Continúa automáticamente en horizontal.","🔑 先填 API 才能开始":"🔑 Introduce primero tu API","先告诉她们你是谁":"Primero diles quién eres","Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"La clave queda en el localStorage de este navegador y conecta directo a tu API, sin servidor.","每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Cada frase la genera la IA, se requiere clave API. Nombre vacío = «Alumno nuevo». La clave queda en localStorage.","填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。":"Introduce nombre y género para que sepan cómo llamarte. Nombre vacío = «Alumno nuevo».","💬<br>说话":"💬<br>Hablar","🐱<br>摸猫":"🐱<br>Acariciar","🥤<br>买饮料":"🥤<br>Bebida","🪑<br>坐下":"🪑<br>Sentarse","🌳<br>摇树":"🌳<br>Sacudir","💡<br>路灯":"💡<br>Farola","🎁<br>进店":"🎁<br>Entrar","🚲<br>上车":"🚲<br>Subir","🚲<br>下车":"🚲<br>Bajar","📚<br>翻书":"📚<br>Leer"},ru:{"⚙ AI 设置":"⚙ Настройки ИИ","📖 剧情记录":"📖 Журнал","🧑 主角":"🧑 Герой","⚡ 体力":"⚡ Выносливость","跑":"Бег","蹲":"Присесть","跳":"Прыжок","香肠":"Сосиска","铃铛":"Звонок","互动":"Действие","摸":"Гладить ","站起":"Встать","💗 好感度":"💗 Симпатия","▼ 点击继续":"▼ Нажмите, чтобы продолжить","🎙 语音生成中…":"🎙 Генерация голоса…","🎙 语音生成中 ":"🎙 Генерация голоса ","发送":"Отправить","🌭 喂香肠":"🌭 Дать сосиску","🎁 送礼物":"🎁 Подарок","离开":"Уйти","下一句":"Далее","学院路物语":"История улицы Сюэюань","3 D 预 览 版":"3D предпросмотр","开 始 漫 步":"Начать прогулку","⛶ 全屏游玩":"⛶ Полный экран","展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key":"Предпросмотр · Каждая реплика генерируется ИИ, введите свой API-ключ","放学后的学院路口，张宁远、常一江、李佳瑜、陈天睿都在街边。":"После школы Чжан Нинъюань, Чан Ицзян, Ли Цзяюй и Чэнь Тяньжуй на улице.","移动 ·":"движение ·","奔跑（耗体力） ·":"бег (выносливость) ·","跳 ·":"прыжок ·","互动（骑自行车🚲，骑行中":"действие (велосипед 🚲, при езде","铃铛） ·":"звонок) ·","蹲下潜行（Ctrl 也可，但 Ctrl+W 是浏览器关页快捷键拦不住，别用）":"присесть/скрыться (Ctrl тоже, но Ctrl+W закрывает вкладку)","点击画面锁定鼠标":"Клик — захватить мышь","移动转视角（Esc 释放，按住 Alt 唤出鼠标点 UI、松开重新锁定）· 第一人称视角":"двигайтесь, чтобы осматриваться (Esc освобождает, Alt = курсор) · от первого лица","走近人物按":"Подойдите к персонажу и нажмите","对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按":"чтобы говорить · гладить кота/сидеть/автомат/трясти дерево/подарок тоже","（看底部提示）·":"(см. подсказку внизу) ·","喂小猫香肠":"покормить кота","移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是":"Мобильно: стик слева внизу, свайп — обзор; большая кнопка справа внизу —","互动键":"кнопка действия","（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边":"(загорается рядом с персонажами/котами/автоматами/велосипедами, нажмите говорить/гладить/купить/ехать), рядом","香肠键":"кнопка сосиски","喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下":"покормить кота (на велосипеде звонок), выше прыжок/бег/присед; в диалоге справа внизу","按钮推进台词":"кнопка листает реплики","🧑 主角面板":"🧑 Панель героя","关闭":"Закрыть","保存":"Сохранить","你的名字":"Ваше имя","你的性别":"Ваш пол","♂ 男生":"♂ Мальчик","♀ 女生":"♀ Девочка","接口地址 Base":"Базовый URL API","模型":"Модель","获取模型列表":"Получить модели","进入全屏":"Полный экран","强制横屏":"Принудительно горизонтально","🎮 操作与画质":"🎮 Управление и графика","视角灵敏度":"Чувствительность","画质":"Качество графики","高（清晰+阴影）":"Высокое (чётко + тени)","中（均衡）":"Среднее (баланс)","低（流畅省电）":"Низкое (плавно, экономно)","人物表现":"Отображение персонажей","3D 模型（有模型的用真模型，其余立绘）":"3D-модели (настоящие, где есть, иначе спрайты)","立绘（全部纸片人）":"Спрайты (все бумажные)","时段":"Время суток","🌇 黄昏":"🌇 Сумерки","☀️ 白天":"☀️ День","🌙 夜晚（路灯亮起）":"🌙 Ночь (фонари)","天气":"Погода","晴":"Ясно","🌧 下雨":"🌧 Дождь","❄️ 下雪":"❄️ Снег","显示角色名称":"Показывать имена","显示（头顶名字牌）":"Показывать (над головой)","隐藏（不显示头顶名称）":"Скрыть","对话框位置":"Позиция диалога","上方（默认，不挡角色脸）":"Сверху (по умолчанию, лица видны)","中间":"Посередине","下方":"Снизу","手机摇杆":"Мобильный джойстик","开启（左下虚拟摇杆移动）":"Вкл (виртуальный стик)","关闭（隐藏摇杆）":"Выкл (скрыть стик)","文字语言（界面 + 台词）":"Язык текста (интерфейс + диалоги)","中文":"中文","日语":"日本語","英语":"English","韩语":"한국어","🎵 环境音效":"🎵 Фоновый звук","音效开关":"Звуковые эффекты","开（脚步/点击/鸟叫/猫狗…）":"Вкл (шаги/клики/птицы/кошки и собаки…)","关（静音）":"Выкл (тишина)","音效音量":"Громкость эффектов","🔊 AI 语音（角色开口说话）":"🔊 Голос ИИ (персонажи говорят)","语音开关":"Голос вкл/выкл","开（AI 语音朗读台词）":"Вкл (голос ИИ читает реплики)","关":"Выкл","语音服务商":"Провайдер голоса","阿里云百炼 CosyVoice（可自定义音色）":"Alibaba Bailian CosyVoice (свои голоса)","OpenAI 兼容 /audio/speech":"Совместимо с OpenAI /audio/speech","语音开口语言":"Язык речи","语音接口地址 Base":"Базовый URL голоса","语音 API Key（不填则用上面的 Key）":"API-ключ голоса (пусто = ключ выше)","语音模型":"Модель голоса","张宁远音色 ID":"ID голоса Чжан Нинъюань","常一江音色 ID":"ID голоса Чан Ицзян","李佳瑜音色 ID":"ID голоса Ли Цзяюй","陈天睿音色 ID":"ID голоса Чэнь Тяньжуй","临云初晓音色 ID":"ID голоса Линь Юнь Чусяо","▶ 试听":"▶ Прослушать","🎙 获取我的音色列表":"🎙 Получить мои голоса","🔊 试听一句":"🔊 Прослушать фразу","🗑 重置存档（清进度/档案/记录，保留 API 配置）":"🗑 Сброс (очистить прогресс/профиль/журнал, API сохранить)","请旋转设备横屏游玩":"Поверните горизонтально","学院路的黄昏，横屏看才完整。":"Сумерки Сюэюань заслуживают горизонтали.","转到横屏后会自动继续。":"Продолжится автоматически в горизонтали.","🔑 先填 API 才能开始":"🔑 Сначала введите API","先告诉她们你是谁":"Сначала скажите им, кто вы","Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Ключ остаётся в localStorage этого браузера и подключается напрямую к вашему API, без сервера.","每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。":"Каждая реплика генерируется ИИ, нужен API-ключ. Пустое имя = «Новенький». Ключ остаётся в localStorage.","填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。":"Введите имя и пол, чтобы они знали, как к вам обращаться. Пустое имя = «Новенький».","💬<br>说话":"💬<br>Говорить","🐱<br>摸猫":"🐱<br>Гладить","🥤<br>买饮料":"🥤<br>Напиток","🪑<br>坐下":"🪑<br>Сесть","🌳<br>摇树":"🌳<br>Трясти","💡<br>路灯":"💡<br>Фонарь","🎁<br>进店":"🎁<br>Войти","🚲<br>上车":"🚲<br>Сесть","🚲<br>下车":"🚲<br>Слезть","📚<br>翻书":"📚<br>Читать"}};
+const UI_PH2={fr:{"自由输入，和她说点什么…":"Écrivez librement, dites-lui quelque chose…","转校生（不填就叫这个）":"Nouvel élève (défaut)","sk-…（只存在你自己的浏览器里）":"sk-… (stocké seulement dans votre navigateur)","百炼的 Key 填这里":"Clé Bailian ici","声音复刻/设计返回的音色 ID":"ID de voix clonée/conçue"},de:{"自由输入，和她说点什么…":"Frei schreiben, sag etwas zu ihr…","转校生（不填就叫这个）":"Neuer Schüler (Standard)","sk-…（只存在你自己的浏览器里）":"sk-… (nur in deinem Browser gespeichert)","百炼的 Key 填这里":"Bailian-Key hier","声音复刻/设计返回的音色 ID":"Stimm-ID aus Klonen/Design"},es:{"自由输入，和她说点什么…":"Escribe libremente, dile algo…","转校生（不填就叫这个）":"Alumno nuevo (defecto)","sk-…（只存在你自己的浏览器里）":"sk-… (solo en tu navegador)","百炼的 Key 填这里":"Clave Bailian aquí","声音复刻/设计返回的音色 ID":"ID de voz clonada/diseñada"},ru:{"自由输入，和她说点什么…":"Пишите свободно, скажите ей что-нибудь…","转校生（不填就叫这个）":"Новенький (по умолчанию)","sk-…（只存在你自己的浏览器里）":"sk-… (только в вашем браузере)","百炼的 Key 填这里":"Ключ Bailian сюда","声音复刻/设计返回的音色 ID":"ID голоса клонирования/дизайна"}};
+// 简体→繁体常用字转换（界面文案用）
+const S2T={'设':'設','置':'置','剧':'劇','录':'錄','体':'體','铃':'鈴','铛':'鐺','话':'話','语':'語','说':'說','开':'開','始':'始','漫':'漫','步':'步','览':'覽','显':'顯','个':'個','为':'為','进':'進','时':'時','张':'張','宁':'寧','远':'遠','陈':'陳','睿':'睿','边':'邊','动':'動','奔':'奔','骑':'騎','车':'車','铃':'鈴','潜':'潛','别':'別','点':'點','击':'擊','画':'畫','锁':'鎖','标':'標','转':'轉','视':'視','释':'釋','唤':'喚','松':'鬆','认':'認','对':'對','摸':'摸','买':'買','礼':'禮','摇':'搖','树':'樹','机':'機','见':'見','门':'門','键':'鍵','临':'臨','云':'雲','晓':'曉','喂':'餵','猫':'貓','时':'時','变':'變','钮':'鈕','进':'進','词':'詞','关':'關','闭':'閉','你':'你','别':'別','称':'稱','呼':'呼','称':'稱','声':'聲','听':'聽','试':'試','获':'獲','档':'檔','清':'清','记':'記','选':'選','项':'項','质':'質','灵':'靈','敏':'敏','画':'畫','阴':'陰','确':'確','确':'確','还':'還','纸':'紙','时':'時','段':'段','黄':'黃','昼':'晝','夜':'夜','晚':'晚','灯':'燈','气':'氣','下':'下','称':'稱','显':'顯','头':'頭','顶':'頂','隐':'隱','藏':'藏','对':'對','框':'框','挡':'擋','脸':'臉','间':'間','摇':'搖','杆':'桿','启':'啟','虚':'虛','拟':'擬','闭':'閉','文':'文','语':'語','界':'界','简':'簡','繁':'繁','环':'環','境':'境','效':'效','开':'開','脚':'腳','鸟':'鳥','静':'靜','量':'量','语':'語','角':'角','开':'開','口':'口','读':'讀','关':'關','务':'務','商':'商','阿':'阿','里':'里','炼':'煉','自':'自','义':'義','色':'色','兼':'兼','容':'容','开':'開','语':'語','接':'接','语':'語','填':'填','则':'則','语':'語','张':'張','宁':'寧','远':'遠','临':'臨','云':'雲','晓':'曉','试':'試','听':'聽','获':'獲','取':'取','列':'列','试':'試','听':'聽','句':'句','置':'置','档':'檔','清':'清','档':'檔','记':'記','录':'錄','请':'請','旋':'旋','转':'轉','备':'備','横':'橫','屏':'屏','游':'遊','戏':'戲','学':'學','黄':'黃','横':'橫','才':'才','转':'轉','横':'橫','后':'後','动':'動','续':'續','填':'填','开':'開','诉':'訴','谁':'誰','只':'只','保':'保','存':'存','机':'機','浏':'瀏','览':'覽','器':'器','直':'直','连':'連','接':'接','经':'經','过':'過','务':'務','每':'每','话':'話','进':'進','戏':'戲','须':'須','填':'填','转':'轉','学':'學','只':'只','保':'保','机':'機','浏':'瀏','览':'覽','填':'填','选':'選','别':'別','称':'稱','呼':'呼','转':'轉','学':'學','说':'說','买':'買','饮':'飲','摇':'搖','进':'進','翻':'翻','书':'書','输':'輸','转':'轉','学':'學','只':'只','复':'複','设':'設','计':'計','返':'返','这':'這','们':'們','个':'個','来':'來','国':'國','现':'現','发':'發','过':'過','还':'還','没':'沒','让':'讓','给':'給','长':'長','点':'點','击':'擊','继':'繼','续':'續','产':'產','欢':'歡','迎':'迎'};
+function s2t(str){ return String(str).split('').map(c=>S2T[c]||c).join(''); }
+function t(zh){ const lang=langOf(prefs.textLang); if (lang==='zh') return zh;
+if (lang==='zh-Hant') return s2t(zh);
+if (UI_I18N2[lang] && UI_I18N2[lang][zh]) return UI_I18N2[lang][zh];
+const e=UI_I18N[zh]; if (!e) return zh;
+return {ja:e[0],en:e[1],ko:e[2]}[lang]||e[1]; }
+const _uiOrig=new WeakMap();
+function applyUILang(){
+const lang=langOf(prefs.textLang);
+document.documentElement.lang={zh:'zh-CN','zh-Hant':'zh-Hant',ja:'ja',en:'en',ko:'ko',fr:'fr',de:'de',es:'es',ru:'ru'}[lang];
+const skip=new Set(['dlgText','dlgName','logList','profileBody','affRows','options','toast','voicePickList']);
+const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+const nodes=[]; while (walker.nextNode()) nodes.push(walker.currentNode);
+for (const n of nodes){
+let el=n.parentElement, bad=false;
+while (el && el!==document.body){
+if (skip.has(el.id)||el.id==='cfgTextLang'||el.id==='cfgVoiceLang'||el.classList.contains('voicePickList')||el.tagName==='SCRIPT'||el.tagName==='STYLE'){ bad=true; break; }
+el=el.parentElement;
+}
+if (bad) continue;
+if (!_uiOrig.has(n)) _uiOrig.set(n,n.nodeValue);
+const orig=_uiOrig.get(n), key=orig.trim();
+if (!key) continue;
+const tr=t(key);
+n.nodeValue=orig.replace(key,tr);
+}
+document.querySelectorAll('input[placeholder]').forEach(inp=>{
+if (!inp.dataset.phOrig) inp.dataset.phOrig=inp.placeholder;
+const orig=inp.dataset.phOrig;
+inp.placeholder=lang==='zh'?orig:lang==='zh-Hant'?s2t(orig)
+:(UI_PH2[lang]&&UI_PH2[lang][orig])?UI_PH2[lang][orig]
+:(UI_PLACEHOLDERS[orig]?UI_PLACEHOLDERS[orig][{ja:0,en:1,ko:2}[lang]]||UI_PLACEHOLDERS[orig][1]:orig);
+});
+}
+applyUILang();
 /* 语言校验：按文字系统粗判一句话到底是哪种语言（假名=日语/谚文=韩语/拉丁字母占优=英语/汉字=中文）。
    游戏中途切语言时历史台词是旧语言，模型容易被带偏继续旧语言、或把 text/tts 两字段写反，
    靠这里校验发现并自动纠正一轮；语音合成前也用它核对，宁可不出声也不拿外语腔硬读中文（诡异音源头）。 */
 function scriptCounts(s){ const t=String(s||'');
 return { kana:(t.match(/[ぁ-んァ-ヶ]/g)||[]).length, hangul:(t.match(/[가-힣]/g)||[]).length,
-han:(t.match(/[一-鿿]/g)||[]).length, latin:(t.match(/[A-Za-z]/g)||[]).length }; }
+han:(t.match(/[一-鿿]/g)||[]).length, latin:(t.match(/[A-Za-zÀ-ÿ]/g)||[]).length,
+cyrillic:(t.match(/[Ѐ-ӿ]/g)||[]).length }; }
 function detectLang(s){ const c=scriptCounts(s);
 if (c.kana>0) return 'ja';
 if (c.hangul>0) return 'ko';
+if (c.cyrillic>0) return 'ru';
 if (c.latin>=3 && c.latin>=c.han) return 'en';
 if (c.han>0) return 'zh';
 return null; }
-function langMatches(s,lang){ const c=scriptCounts(s), total=c.kana+c.hangul+c.han+c.latin;
+function langMatches(s,lang){ const c=scriptCounts(s), total=c.kana+c.hangul+c.han+c.latin+c.cyrillic;
 if (total<3) return true; // 太短（嗯/OK/名字）判不准，放行
 if (lang==='ja') return c.kana>0 && c.hangul===0; // 自然日语必带假名；纯汉字多半是没切过来的中文
 if (lang==='ko') return c.hangul>0 && c.kana===0;
-if (lang==='en') return c.latin>=3 && c.latin>=c.han && c.kana===0 && c.hangul===0;
-return c.han>0 && c.kana===0 && c.hangul===0 && c.latin<=c.han*2+4; } // zh：容忍 AI/OK 等少量英文
+if (lang==='ru') return c.cyrillic>0 && c.kana===0 && c.hangul===0;
+// 英/法/德/西同为拉丁字母，粗判只认文字系统（具体语言靠提示词指令）
+if (['en','fr','de','es'].includes(lang))
+return c.latin>=3 && c.latin>=c.han && c.kana===0 && c.hangul===0 && c.cyrillic===0;
+return c.han>0 && c.kana===0 && c.hangul===0 && c.latin<=c.han*2+4; } // zh/zh-Hant：容忍 AI/OK 等少量英文
 const FALLBACK_OPTIONS={zh:['嗯，然后呢？','哈哈，真的假的','我先走啦，改天聊'],
 ja:['うん、それで？','はは、本当？','そろそろ行くね、また今度'],
 en:['Mm-hm, and then?','Haha, really?','I should go, talk later'],
-ko:['응, 그래서?','하하, 진짜?','나 먼저 갈게, 다음에 얘기하자']};
+ko:['응, 그래서?','하하, 진짜?','나 먼저 갈게, 다음에 얘기하자'],
+'zh-Hant':['嗯，然後呢？','哈哈，真的假的','我先走啦，改天聊'],
+fr:['Mmh, et ensuite ?','Haha, vraiment ?','Je dois y aller, à plus tard'],
+de:['Mhm, und dann?','Haha, wirklich?','Ich muss los, bis später'],
+es:['Ajá, ¿y luego?','Jaja, ¿en serio?','Me tengo que ir, hablamos luego'],
+ru:['Угу, и что дальше?','Ха-ха, правда?','Мне пора, поговорим позже']};
 function langDirective(){ reloadPrefs();
 const t=langOf(prefs.textLang), v=langOf(prefs.voiceLang), need=v!==t;
 return `【语言设置·最高优先级，覆盖对话历史】玩家刚把语言改成：显示语言=${LANGS[t].name}，语音语言=${LANGS[v].name}，从这一轮起立刻生效。对话历史里旧语言的台词只是旧设置下的记录，绝对不要被它带偏、不要模仿它的语言。`
 +`\n- lines 的 text、旁白、options 只能用${LANGS[t].name}写，一个字都不许用其他语言（人名除外）。`
 +(need?`\n- 每句角色台词必须带 "tts" 字段，只能用${LANGS[v].name}写，是 text 那句的自然${LANGS[v].name}版；text 是${LANGS[t].name}、tts 是${LANGS[v].name}，两个字段千万别写反。旁白可不带 tts。`
 :`\n- 不要带 tts 字段，text 本身就是${LANGS[t].name}，语音会直接读 text。`); }
-function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
+function savePrefs(){ try{ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }catch(e){} }
+// 不在 pagehide 落盘：内存 prefs 可能比刚写入的保存值旧，刷新时反冲掉设置（语音重置元凶之一）
 // 对话朗读/请求前现读最新保存的语音配置，设置改完立即生效，不吃旧缓存
 function reloadPrefs(){ try{ const saved=JSON.parse(localStorage.getItem('xyl3d_prefs')||'null');
 if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''},saved.voices||{}); } }catch(e){} }
 // 把设置表单里的语音字段同步进 prefs 并保存（改动即生效，不用等点保存）
+let settingsFormReady=false; // openSettings 填完表单才置 true；没打开过设置时浏览器自动填充触发的 input 不能拿 HTML 默认值冲掉已保存的语音设置
 function syncVoicePrefsFromForm(){
+if (!settingsFormReady) return;
 const g=id=>document.getElementById(id);
 if (!g('cfgVoiceLang')) return;
 const oldTextLang=langOf(prefs.textLang), oldVoiceLang=langOf(prefs.voiceLang);
@@ -88,7 +254,7 @@ prefs.ttsBase=g('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
 prefs.ttsKey=cleanApiKey(g('cfgTtsKey').value);
 prefs.ttsModel=g('cfgTtsModel').value.trim()||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
 prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim(), ctrx:g('cfgVoiceCtrx').value.trim(), zjm:(g('cfgVoiceZjm')||{value:''}).value.trim() };
-voiceWarned={}; savePrefs();
+voiceWarned={}; savePrefs(); applyUILang();
 if (langOf(prefs.textLang)!==oldTextLang || langOf(prefs.voiceLang)!==oldVoiceLang)
 toast('语言已切换：显示 '+LANGS[langOf(prefs.textLang)].name+' / 语音 '+LANGS[langOf(prefs.voiceLang)].name+'，下一轮对话生效');
 }
@@ -2139,9 +2305,9 @@ function updateTouchBtns(it){
 const feedReady=riding||!!nearestCat(2.6);
 const state=(it?it.kind+(it.cat?it.cat.id:'')+(it.kind==='sit'&&sitting?'-stand':''):'none')+'|'+(riding?'bell':feedReady?'feed':'dim');
 if (state===lastBtnState) return; lastBtnState=state; // 只在变化时写DOM
-btnInteract.innerHTML=it?(it.kind==='cat'?`${it.cat.emoji}<br>摸${it.cat.name}`:it.kind==='sit'&&sitting?'🧍<br>站起':INTERACT_BTN_LABEL[it.kind]||'互动'):'互动';
+btnInteract.innerHTML=it?(it.kind==='cat'?`${it.cat.emoji}<br>${t('摸')}${it.cat.name}`:it.kind==='sit'&&sitting?'🧍<br>'+t('站起'):t(INTERACT_BTN_LABEL[it.kind]||'互动')):t('互动');
 btnInteract.classList.toggle('ready',!!it);
-btnFeedCat.innerHTML=riding?'🔔<br>铃铛':'🌭<br>香肠';
+btnFeedCat.innerHTML=riding?'🔔<br>'+t('铃铛'):'🌭<br>'+t('香肠');
 btnFeedCat.classList.toggle('ready',feedReady);
 }
 function updateInteractTip(){
@@ -2601,18 +2767,18 @@ if (i>=fullLine.length){ clearInterval(typeTimer); typing=false; dlgNext.classNa
 },26); };
 reloadPrefs();
 if (!prefs.voiceOn || line.who==='narrate'){ waitingVoice=false; currentPresent=null;
-dlgNext.textContent='▼ 点击继续'; startType(); return; }
+dlgNext.textContent=t('▼ 点击继续'); startType(); return; }
 // 语音开启：等音频生成好再声画同步呈现，最多等约3秒，超时先出字、声音好了再播
 stopVoice(); const token=voiceToken;
 waitingVoice=true; typing=false; dlgText.textContent='';
-dlgNext.className=''; dlgNext.textContent='🎙 语音生成中…';
+dlgNext.className=''; dlgNext.textContent=t('🎙 语音生成中…');
 let presented=false;
 const playUrl=url=>{ if (url && seq===lineSeq && token===voiceToken && !voiceAudio){
 voiceAudio=new Audio(url);
 voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试')); } };
 const present=url=>{ if (presented || seq!==lineSeq) return; presented=true;
 waitingVoice=false; currentPresent=null;
-dlgNext.textContent='▼ 点击继续'; startType(); playUrl(url); };
+dlgNext.textContent=t('▼ 点击继续'); startType(); playUrl(url); };
 currentPresent=null; // 不再超时先出字：等这句语音生成好（失败为 null，只出字）再声画同步呈现
 const p=ttsPromise(line);
 p.then(url=>{ if (!presented) present(url); else playUrl(url); });
@@ -2656,16 +2822,16 @@ if (prefs.voiceOn && voiceLines.length){
 const gateSeq=++lineSeq; waitingVoice=true;
 let done=0, failed=0;
 dlgText.textContent=''; dlgNext.className='';
-dlgNext.textContent='🎙 语音生成中 0/'+voiceLines.length+'…';
+dlgNext.textContent=t('🎙 语音生成中 ')+'0/'+voiceLines.length+'…';
 await Promise.all(voiceLines.map(l=>ttsPromise(l).then(url=>{
 done++; if (!url) failed++;
-if (gateSeq===lineSeq) dlgNext.textContent='🎙 语音生成中 '+done+'/'+voiceLines.length+'…';
+if (gateSeq===lineSeq) dlgNext.textContent=t('🎙 语音生成中 ')+done+'/'+voiceLines.length+'…';
 })));
 if (gateSeq!==lineSeq || talkingTo!==id) return; // 等待期间已离开对话
 waitingVoice=false;
 if (failed) toast(failed+' 句语音生成失败，这几句只出字');
 }
-dlgNext.textContent='▼ 点击继续';
+dlgNext.textContent=t('▼ 点击继续');
 if (lineQueue.length) showLine(lineQueue.shift());
 else if (currentOptions){ showOptions(currentOptions); currentOptions=null;}
 }
@@ -2869,15 +3035,16 @@ document.getElementById('cfgVoiceCyjg').value=prefs.voices.cyjg;
 document.getElementById('cfgVoiceLjy').value=prefs.voices.ljy;
 document.getElementById('cfgVoiceCtrx').value=prefs.voices.ctrx;
 const _vz=document.getElementById('cfgVoiceZjm'); if(_vz) _vz.value=prefs.voices.zjm||'';
-document.getElementById('settingsTitle').textContent=!required?'⚙ AI 设置'
-:(!cfg.key?'🔑 先填 API 才能开始':'先告诉她们你是谁');
+document.getElementById('settingsTitle').textContent=t(!required?'⚙ AI 设置'
+:(!cfg.key?'🔑 先填 API 才能开始':'先告诉她们你是谁'));
 document.getElementById('btnCloseCfg').style.display=required?'none':'';
-document.getElementById('settingsHint').textContent=!required
+document.getElementById('settingsHint').textContent=t(!required
 ?'Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
 :(!cfg.key
 ?'每一句话都由 AI 生成，所以进游戏前必须先填好 API。名字不填就叫「转校生」。Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。'
-:'填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。');
+:'填个名字、选个性别，她们就知道怎么称呼你了。名字不填就叫「转校生」。'));
 settingsMask.style.display='flex';
+settingsFormReady=true;
 syncFullscreenBtn();
 const mStat=document.getElementById('modelFetchStat');
 if (mStat){ mStat.style.display='none'; mStat.textContent=''; }
@@ -2919,7 +3086,7 @@ ljy:document.getElementById('cfgVoiceLjy').value.trim(),
 ctrx:document.getElementById('cfgVoiceCtrx').value.trim(),
 zjm:(document.getElementById('cfgVoiceZjm')||{value:''}).value.trim() };
 voiceWarned={};
-savePrefs(); applyQuality();
+savePrefs(); applyQuality(); applyUILang();
 if (!prefs.voiceOn) stopVoice();
 localStorage.setItem('xyl3d_ai_cfg',JSON.stringify(cfg));
 settingsMask.style.display='none';
@@ -3135,7 +3302,7 @@ id=String(id||'');
 for (const m of VOICE_TARGET_MODELS) if (id.indexOf(m+'-')===0) return m;
 return '';
 }
-const AUDITION_TTS={zh:'你好呀。',ja:'こんにちは。',en:'Hello there.',ko:'안녕하세요.'};
+const AUDITION_TTS={zh:'你好呀。','zh-Hant':'你好呀。',ja:'こんにちは。',en:'Hello there.',ko:'안녕하세요.',fr:'Bonjour !',de:'Hallo!',es:'¡Hola!',ru:'Привет!'};
 const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！',ctrx:'你好呀，我是陈天睿，戏剧社的导演！',zjm:'你好呀，我是临云初晓。晨光正好。'};
 async function auditionVoice(charId, voiceId, btn){
 voiceId=String(voiceId||'').trim();
@@ -3197,14 +3364,20 @@ const c=voiceMatchChar(v);
 if (c && !got[c.id]) got[c.id]={char:c,voice:v};
 }
 const matched=[],missing=[];
+let filledNew=0;
 for (const c of VOICE_CHAR_MATCH){
 const g=got[c.id], el=document.getElementById(c.input);
-if (g && el){ el.value=String(g.voice.voice_id); matched.push(c.name); }
+// 已手动填好的音色绝不被自动识别覆盖（每次刷新重置的元凶）；只补空位
+if (g && el && !el.value.trim()){ el.value=String(g.voice.voice_id); matched.push(c.name); filledNew++; }
+else if (g && el) matched.push(c.name);
 else if (!el || !el.value.trim()) missing.push(c.name);
 }
-if (matched.length){
+if (filledNew){
 const models=Object.values(got).map(g=>voiceModelOf(g.voice.voice_id)).filter(Boolean);
-if (models.length) document.getElementById('cfgTtsModel').value=models[0];
+const curModel=document.getElementById('cfgTtsModel').value.trim();
+// 模型只在还是默认值时才跟自动填充走，用户手动选的不重置
+if (models.length && (!curModel || curModel==='cosyvoice-v3.5-flash'))
+document.getElementById('cfgTtsModel').value=models[0];
 syncVoicePrefsFromForm(); // 立即落盘，不用等点保存
 document.querySelectorAll('.voicePickList').forEach(list=>{
 const cur=(document.getElementById(list.dataset.target)||{value:''}).value.trim();
@@ -3292,7 +3465,7 @@ list.style.display='block';
 const am=autoMatchVoices(voices);
 if (voices.length===1 && !am.matched.length){
 const id=String(voices[0].voice_id);
-VOICE_CHAR_MATCH.forEach(c=>{ const el=document.getElementById(c.input); if(el) el.value=id; });
+VOICE_CHAR_MATCH.forEach(c=>{ const el=document.getElementById(c.input); if(el && !el.value.trim()) el.value=id; });
 syncVoicePrefsFromForm();
 document.querySelectorAll('.voicePickList .voiceItem').forEach(it=>
 it.classList.toggle('sel',it.dataset.voiceId===id));
@@ -3329,7 +3502,7 @@ voiceAutoSig=sig;
 fetchVoices(true);
 },900);
 }
-['cfgTtsKey','cfgTtsBase','cfgKey'].forEach(id=>{
+['cfgTtsKey','cfgTtsBase'].forEach(id=>{ // 只监听语音 Key/Base；改文字 Key 不触发音色自动填充重置
 const el=document.getElementById(id);
 if (el){ el.addEventListener('input',scheduleAutoVoices); el.addEventListener('change',scheduleAutoVoices); }
 });
@@ -3384,7 +3557,7 @@ prefs.voiceOn=true;
 const testLines={znyx:'……听得见吗？我是张宁远。',cyjg:'听得见吗？我是常一江。',ljy:'喂喂，听得见吗？我是李佳瑜，本班情报中心！',ctrx:'喂，听得见吗？我是陈天睿！不许拒绝，导演的话一律照办！',zjm:'听得见吗？我是临云初晓。晨光正好。'};
 const testJa={znyx:'……聞こえる？張寧遠よ。',cyjg:'聞こえる？常一江だよ。',ljy:'ねえねえ、聞こえる？李佳瑜、このクラスの情報センターよ！',ctrx:'ねえ、聞こえる？陳天睿よ！拒否は許さない、監督の言う通りにして！',zjm:'聞こえる？臨云初晓よ。朝の光がちょうどいいね。'};
 const testWho=['znyx','cyjg','ljy','ctrx','zjm'].find(id=>prefs.voices[id])||'ljy';
-speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho],tts:{zh:testLines[testWho],ja:testJa[testWho],en:'Hello, can you hear me?',ko:'여보세요, 들리나요?'}[langOf(prefs.voiceLang)]});
+speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho],tts:{zh:testLines[testWho],'zh-Hant':testLines[testWho],ja:testJa[testWho],en:'Hello, can you hear me?',ko:'여보세요, 들리나요?',fr:'Allô, tu m\'entends ?',de:'Hallo, hörst du mich?',es:'Hola, ¿me escuchas?',ru:'Алло, ты меня слышишь?'}[langOf(prefs.voiceLang)]});
 };
 document.getElementById('btnResetSave').onclick=()=>{
 if (!confirm('重置存档？好感、对话记录、位置和名字性别都会清掉，API 配置保留。')) return;
