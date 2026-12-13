@@ -1310,7 +1310,12 @@ const cat=makeCat('cat','小猫',[5.9,13],'assets/models/cat.glb','xyl3d_cat_aff
   {Walking:0.11,Running:0.105,cat_idle:0.105,cat_idle1:0.115,cat_sajiao:0.10,cat_shuijiao:0.066});
 const doupi=makeCat('doupi','豆皮',[-5.9,-9],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
   {Walking:0.28,Running:0.27,cat_idle:0.26,cat_sajiao:0.255,cat_shuijiao:0.137});
-const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_shiba_aff',0,0,{},
+// 柴犬 lift 实测(蒙皮顶点逐帧最低点,人行道地面0.14):原 lift=0 时各动画最低点-0.15~-0.22,
+// 脚骨在地面下约0.25m、整条腿陷地只剩身子贴地。分姿势抬到脚掌贴地(取典型接触帧,不取极端帧免悬空):
+// 待机/摇尾-0.146→0.29,走路中位-0.137→0.29,蹲坐-0.147→0.295,被摸-0.154→0.295,跑步有腾空相→0.28
+const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_shiba_aff',0,0.29,
+  {Walking:0.29,Running:0.28,dog_idle:0.29,dog_yaoweiba:0.29,dog_dog_petting:0.295,dog_dog_squat:0.295,
+   dog_beifumo:0.33,dog_chigouliang:0.28,dog_dog_over:0.295},
   {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c'});
 const cats=[cat,doupi,shiba];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
@@ -1335,7 +1340,7 @@ const next=c.actions[name];
 if (c.cur&&c.actions[c.cur]) c.actions[c.cur].fadeOut(0.35);
 next.reset().fadeIn(0.35).play(); c.cur=name;
 }
-function catGroundY(c){ return Math.abs(c.pos[0])>4.0?0.14:0; }
+function catGroundY(c){ return groundY(c.pos[0],c.pos[1]); } // 跟玩家同口径:广场(z>44)也是0.14,旧写法只看x,动物跟进广场会陷0.14
 function catAvoid(c){ // 推出桌椅/售货机/树/路灯/人物,防穿物体
 const obs=[...PROP_OBSTACLES];
 for (const g of treeGroups) obs.push([g.userData.x,g.userData.z]);
