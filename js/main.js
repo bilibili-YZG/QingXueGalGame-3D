@@ -38,7 +38,15 @@ const histories = { znyx:[], cyjg:[], ljy:[], ctrx:[], zjm:[]}; // 每人对话�
 let guilt=0; try{ const g=JSON.parse(localStorage.getItem('xyl3d_guilt')||'null');
 if(g&&isFinite(g.v)) guilt=Math.max(0,Math.min(100,g.v-Math.floor((Date.now()-(g.t||Date.now()))/60000)));}catch(e){}
 let crashLog=(()=>{const v=lsJSON('xyl3d_crashlog',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r==='object'&&typeof r.name==='string').slice(-30):[];})();
-let mobActive=false, mobT=0, mobHitT=0;
+let mobActive=false, mobT=0, mobHitT=0, mobPunchT=0;
+let deathSeqT=-1, deathCam=null, deathBeatStage=0; // 玩家死亡演出:冻结全场+镜头倒地+渐黑,再结算
+function mobAttackersAlive(){ let n=0;
+for(const ch of CHARACTERS){ const o=(typeof charObjs!=='undefined')?charObjs[ch.id]:null; if(o&&!o.down&&!o.crash) n++; }
+if(typeof cats!=='undefined') for(const c of cats) if(c.ready&&!c.down&&!c.crash) n++;
+return n; } // 鸽子不算攻击者:人都倒了不许鸽子继续围殴
+function stopMobNoAttackers(){ if(!mobActive) return; mobActive=false; mobT=mobHitT=mobPunchT=0; crashShakeT=0;
+guilt=Math.min(guilt,55); saveGuilt(); renderAff();
+toast('🕊️ 街上已经没人能站起来了，围殴停了下来…'); pushLog('旁白','所有人都倒下了，没有人再围殴玩家'); }
 function saveGuilt(){ if(resetting) return; try{ localStorage.setItem('xyl3d_guilt',JSON.stringify({v:Math.round(guilt*10)/10,t:Date.now()}));
 localStorage.setItem('xyl3d_crashlog',JSON.stringify(crashLog.slice(-30)));}catch(e){}}
 function guiltLabel(){ return guilt>=100?'罪大恶极':guilt>=60?'恶名远扬':guilt>=30?'惹人嫌':guilt>=1?'有点过分':'清白';}
@@ -435,6 +443,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.4:1.75)); // GPT性
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.14; // 原神风:明亮清透不灰
+if('outputColorSpace' in renderer) renderer.outputColorSpace=THREE.SRGBColorSpace;
 document.getElementById('scene').appendChild(renderer.domElement);
 Object.defineProperty(window,'__perf',{configurable:true,get(){const r=renderer.info.render,m=renderer.info.memory;return{calls:r.calls,triangles:r.triangles,geometries:m.geometries,textures:m.textures,programs:renderer.info.programs?.length,dpr:renderer.getPixelRatio()};}});
 
@@ -454,22 +464,23 @@ function patchAnimeMaterial(m,character=false){
  m.onBeforeCompile=function(shader,renderer){
   oldCompile.call(this,shader,renderer);
   const animeChunk=chunk.replace(target,`
-   float animeBand=0.20+0.38*smoothstep(0.20,0.28,dotNL)+0.42*smoothstep(0.60,0.70,dotNL);
+   float animeBand=0.30+0.34*smoothstep(0.16,0.30,dotNL)+0.36*smoothstep(0.55,0.72,dotNL); // 原神柔和色阶:暗部抬亮不死黑
    animeBand*=smoothstep(0.0,0.10,dotNL);
-   float animeNL=mix(dotNL,animeBand,${character?'0.86':'0.62'});
+   float animeNL=mix(dotNL,animeBand,${character?'0.94':'0.80'});
    vec3 irradiance=animeNL*directLight.color;`);
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',animeChunk);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    ${character?`float animeNV=max(dot(normalize(normal),normalize(vViewPosition)),0.0);
    float animeRim=1.0-smoothstep(0.12,0.38,animeNV);
    float animeEdge=1.0-smoothstep(0.035,0.14,animeNV);
-   outgoingLight+=vec3(0.105,0.075,0.145)*animeRim*(1.0-animeEdge);
-   outgoingLight*=1.0-animeEdge*0.28;`:''}
+   outgoingLight+=vec3(0.16,0.12,0.20)*animeRim*(1.0-animeEdge); // 轮廓光更明显
+   outgoingLight*=1.0-animeEdge*0.45; // 描边加深`:''}
    float animeLum=dot(outgoingLight,vec3(0.2126,0.7152,0.0722));
-   outgoingLight=max(mix(vec3(animeLum),outgoingLight,${character?'1.045':'1.10'}),vec3(0.0));
+   outgoingLight=max(mix(vec3(animeLum),outgoingLight,${character?'1.14':'1.24'}),vec3(0.0)); // 饱和清新
+   outgoingLight+=vec3(0.030,0.042,0.062)*max(0.0,1.0-animeLum*1.6); // 暗部补天光蓝,清透不闷
    #include <opaque_fragment>`);
  };
- m.customProgramCacheKey=()=>oldKey+(character?'|anime-char-v1':'|anime-env-v1');
+ m.customProgramCacheKey=()=>oldKey+(character?'|anime-char-v2':'|anime-env-v2');
  m.needsUpdate=true;
 }
 function applyAnimeWorld(root){
@@ -496,6 +507,8 @@ fragmentShader:`varying vec3 vP; uniform vec3 uTop,uMid,uLow;
 void main(){
 float h = normalize(vP).y;
 vec3 c = h>0.25? mix(uMid,uTop,smoothstep(0.25,0.75,h)): mix(uLow,uMid,smoothstep(-0.05,0.25,h));
+c+=vec3(0.13,0.07,0.02)*pow(max(0.0,1.0-abs(h-0.03)*4.5),2.0); // 地平线雾光
+c=mix(c,vec3(dot(c,vec3(0.333))),0.0)+c*0.06; // 整体提亮清透
 gl_FragColor=vec4(c,1.0);
 }`
 });
@@ -943,17 +956,17 @@ for (const m of modelMats) m.emissiveIntensity=em;
 for (const f of modelFills) f.light.intensity=fl;
 }
 const ENV_PRESETS={
-dusk:{ top:[0.16,0.14,0.38], mid:[0.55,0.32,0.55], low:[1.0,0.55,0.35],
-fog:0xc791bd, fogNear:34, fogFar:125, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.28,
-sun:0xffc08a, sunInt:2.1, sunPos:[-25,26,-40], disc:0xffc98a, discOp:.95, discPos:[-38,13,-150],
+dusk:{ top:[0.24,0.26,0.58], mid:[0.72,0.44,0.66], low:[1.05,0.66,0.42],
+fog:0xe9bcd8, fogNear:38, fogFar:142, hemiSky:0xe8d4ff, hemiGround:0x8a6070, hemiInt:1.5,
+sun:0xffc890, sunInt:2.35, sunPos:[-25,26,-40], disc:0xffc98a, discOp:.95, discPos:[-38,13,-150],
 glow:0xff9a5c, glowOp:.28, lamp:0.88 }, // 黄昏路灯就亮起来(旧0.55太暗)
-day:{ top:[0.22,0.48,0.88], mid:[0.52,0.72,0.94], low:[0.84,0.90,0.96],
-fog:0xc6c9ef, fogNear:42, fogFar:155, hemiSky:0xeaf4ff, hemiGround:0x8a7a6a, hemiInt:1.65,
-sun:0xfff2d8, sunInt:2.7, sunPos:[20,42,-25], disc:0xfff6da, discOp:.95, discPos:[45,72,-140],
+day:{ top:[0.16,0.46,0.95], mid:[0.42,0.72,1.0], low:[0.82,0.92,1.0],
+fog:0xd9edff, fogNear:46, fogFar:178, hemiSky:0xf0f8ff, hemiGround:0xa89880, hemiInt:1.9,
+sun:0xfff4dc, sunInt:3.0, sunPos:[20,42,-25], disc:0xfff6da, discOp:.95, discPos:[45,72,-140],
 glow:0xfff0c0, glowOp:.18, lamp:0 },
-night:{ top:[0.015,0.025,0.09], mid:[0.05,0.07,0.20], low:[0.13,0.10,0.26],
-fog:0x625782, fogNear:28, fogFar:112, hemiSky:0x8fa3ff, hemiGround:0x2a2438, hemiInt:0.55,
-sun:0xafc4ff, sunInt:0.5, sunPos:[18,34,-30], disc:0xe8eeff, discOp:.92, discPos:[42,58,-145],
+night:{ top:[0.03,0.05,0.16], mid:[0.10,0.13,0.34], low:[0.24,0.20,0.44],
+fog:0x7d8acb, fogNear:32, fogFar:128, hemiSky:0xa8bcff, hemiGround:0x3a3450, hemiInt:0.72,
+sun:0xbdd2ff, sunInt:0.65, sunPos:[18,34,-30], disc:0xe8eeff, discOp:.92, discPos:[42,58,-145],
 glow:0x9db4ff, glowOp:.16, lamp:1 },
 };
 // 时间自然流逝:昼夜循环自动推进(进游戏后),各时段停留+渐变过渡,路灯随时间亮灭;
@@ -2242,7 +2255,8 @@ else for(const k in histories) histories[k].push({role:'user',content:note});
 saveGuilt(); saveState(); renderAff();
 if(guilt>=100&&!mobActive) startMob();
 }
-function startMob(){ mobActive=true; mobT=0; mobHitT=0;
+function startMob(){ if(mobAttackersAlive()<=0){ guilt=Math.min(guilt,55); saveGuilt(); renderAff(); return; } // 全倒了不触发围殴
+mobActive=true; mobT=0; mobHitT=0; mobPunchT=0; if(typeof sfxMobStart==='function') sfxMobStart();
 if(talkingTo) closeDialog();
 toast('😡 罪恶值满了！所有人和动物都围过来揍你了！');
 pushLog('旁白','😡 罪恶值满 100，所有人和动物围殴玩家！');
@@ -2251,7 +2265,22 @@ if(o){ setExpr(ch.id,'ann'); showCrashBubble(o,'💢',3000); o.exprResetT=8;}}
 for(const c of cats){ c.aff=Math.max(0,c.aff-2); localStorage.setItem(c.affKey,c.aff); c.fleeT=0;}
 renderAff(); playSfx('land',1,0.6);
 }
-function deathReset(){
+function deathReset(){ // 先演出:全场停手冻结,镜头倒地渐黑心跳,再结算重置(旧版瞬间黑屏太草率)
+if(deathSeqT>=0) return;
+deathSeqT=0; deathBeatStage=0; mobActive=false; mobT=mobHitT=mobPunchT=0; crashShakeT=0;
+if(talkingTo) closeDialog(); stopVoice();
+deathCam={x:player.pos.x,z:player.pos.z,yaw:player.yaw,pitch:player.pitch,eye:camera.position.y};
+let fade=document.getElementById('deathFade');
+if(!fade){ fade=document.createElement('div'); fade.id='deathFade';
+fade.style.cssText='position:fixed;inset:0;z-index:79;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(60,0,10,.25) 30%,rgba(0,0,0,.96) 78%)';
+document.body.appendChild(fade); }
+fade.style.opacity='0';
+if(typeof sfxDeathFall==='function') sfxDeathFall();
+toast('💀 你被围殴打倒了…');
+}
+function doDeathReset(){
+deathSeqT=-1; deathCam=null;
+const fade=document.getElementById('deathFade'); if(fade) fade.style.opacity='0';
 mobActive=false; mobT=mobHitT=0; guilt=0; crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
 try{ localStorage.removeItem('xyl3d_gunTaken'); if(gunPickup) gunPickup.visible=true;
 for(const k in charObjs){ charObjs[k].hp=100; charObjs[k].down=false; charObjs[k].group.rotation.x=0; }
@@ -2509,10 +2538,10 @@ function updateOneCat(c,dt){
 if (!c.ready) return;
 const prevPos=[c.pos[0],c.pos[1]];
 if(c.avoidT>0)c.avoidT-=dt;
-if(c.mixer)c.mixer.update(dt);
+if(c.mixer&&!c.down)c.mixer.update(dt); // 倒地动画停,不躺着还扑腾
 if(c.crashCd>0)c.crashCd-=dt;
 if(c.crash){ updateCatCrash(c,dt); return; } // 被撞飞期间不溜达不蹭人
-if(c.down){ c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]); return; } // 倒地不动
+if(c.down){ c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]); if(c.heart)c.heart.material.opacity=0; return; } // 倒地不动
 // 分姿势高度:目标 lift 按当前动画,平滑过渡(走路不陷/趴睡不悬)
 if (c.model){
 const targetY=c.baseY+(c.liftByClip[c.cur]??c.lift);
@@ -2758,7 +2787,7 @@ let stamina=100, exhausted=false, lastRunAt=0;
 let touchRun=false;
 function tryJump(){
 if (!started || !grounded || riding) return;
-grounded=false; jumpVy=4.6;
+grounded=false; jumpVy=4.6; if(typeof sfxJump==='function')sfxJump();
 }
 /* ---- 环境音效：Kenney CC0 / OpenGameArt CC0·CC-BY，文件在 assets/audio ---- */
 const SFX={};
@@ -2774,27 +2803,61 @@ a.onended=a.onerror=rel; activeSfx.add(a); a.play().catch(rel);
 }
 
 /* ---- 合成音效层(WebAudio,无新文件):分路面脚步/互动/动物/车链条/环境层,音量都压低不吵 ---- */
-let sfxCtx=null, sfxNoiseBuf=null;
+let sfxCtx=null, sfxNoiseBuf=null, sfxMaster=null;
+function sfxDest(ctx){ // 总线:增益->压缩器->输出,枪声/围殴叠加不爆音不刺耳
+if(!sfxMaster||sfxMaster.context!==ctx){ const comp=ctx.createDynamicsCompressor();
+comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=6; comp.attack.value=0.003; comp.release.value=0.24;
+sfxMaster=ctx.createGain(); sfxMaster.gain.value=0.92; sfxMaster.connect(comp); comp.connect(ctx.destination); }
+return sfxMaster; }
 function ensureSfxCtx(){ try{ sfxCtx=sfxCtx||bellCtx||ambientCtx||new (window.AudioContext||window.webkitAudioContext)();
-bellCtx=bellCtx||sfxCtx; if(sfxCtx.state==='suspended') sfxCtx.resume();
+bellCtx=bellCtx||sfxCtx; if(sfxCtx.state==='suspended') sfxCtx.resume(); sfxDest(sfxCtx);
 if(!sfxNoiseBuf){ sfxNoiseBuf=sfxCtx.createBuffer(1,sfxCtx.sampleRate*2,sfxCtx.sampleRate);
 const d=sfxNoiseBuf.getChannelData(0); let last=0;
 for(let i=0;i<d.length;i++){ const w=Math.random()*2-1; last=(last+0.02*w)/1.02; d[i]=(w*0.55+last*2.2)*0.6; } }
 return sfxCtx; }catch(e){ return null; } }
-function synthNoise(dur,vol,freq,type='bandpass',q=0.8,delay=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
+function synthNoise(dur,vol,freq,type='bandpass',q=0.8,delay=0,pan=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
 const ctx=ensureSfxCtx(); if(!ctx)return; const t0=ctx.currentTime+delay;
 const src=ctx.createBufferSource(); src.buffer=sfxNoiseBuf; src.loop=true; src.playbackRate.value=0.85+Math.random()*0.3;
 const f=ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
 const g=ctx.createGain(); g.gain.setValueAtTime(0,t0);
 g.gain.linearRampToValueAtTime(prefs.sfxVol*vol,t0+Math.min(0.03,dur*0.3));
 g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
-src.connect(f).connect(g).connect(ctx.destination); src.start(t0,Math.random()*1.5); src.stop(t0+dur+0.05); }
-function synthTone(freq,dur,vol,type='sine',delay=0,slideTo=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
+let out=g; if(pan&&ctx.createStereoPanner){ const pn=ctx.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,pan)); g.connect(pn); out=pn; }
+src.connect(f).connect(g); out.connect(sfxDest(ctx)); src.start(t0,Math.random()*1.5); src.stop(t0+dur+0.05); }
+function synthTone(freq,dur,vol,type='sine',delay=0,slideTo=0,pan=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
 const ctx=ensureSfxCtx(); if(!ctx)return; const t0=ctx.currentTime+delay;
 const o=ctx.createOscillator(),g=ctx.createGain(); o.type=type; o.frequency.setValueAtTime(freq,t0);
 if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo,t0+dur);
 g.gain.setValueAtTime(prefs.sfxVol*vol,t0); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
-o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0+dur+0.05); }
+let out=g; if(pan&&ctx.createStereoPanner){ const pn=ctx.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,pan)); g.connect(pn); out=pn; }
+o.connect(g); out.connect(sfxDest(ctx)); o.start(t0); o.stop(t0+dur+0.05); }
+function sfxSpatial(x,z){ const dx=x-player.pos.x,dz=z-player.pos.z,d=Math.hypot(dx,dz)||1;
+const rightX=Math.cos(player.yaw),rightZ=-Math.sin(player.yaw);
+return {vol:Math.max(0.08,1-d/26),pan:Math.max(-0.85,Math.min(0.85,(dx*rightX+dz*rightZ)/d))}; }
+// ---- 补齐音效库(全合成,无新文件):UI/互动/枪械/死亡/动物 ----
+const sfxUiOpen=()=>{ synthTone(880,0.09,0.07,'sine',0,1320); synthNoise(0.06,0.03,3600,'highpass',0.7); };
+const sfxUiClose=()=>{ synthTone(1046,0.09,0.06,'sine',0,784); };
+const sfxEquip=()=>{ synthNoise(0.05,0.14,2600,'highpass',0.8); synthNoise(0.06,0.12,1500,'bandpass',2,0.06); };
+const sfxPickup=()=>{ synthTone(784,0.10,0.09,'triangle',0,1175); synthTone(1568,0.14,0.06,'sine',0.08); };
+const sfxBuy=()=>{ sfxCoin(); synthNoise(0.14,0.08,900,'bandpass',0.7,0.05); };
+const sfxGift=()=>{ sfxChime(); synthTone(1568,0.35,0.06,'sine',0.22); };
+const sfxDrink=()=>{ for(let i=0;i<3;i++) synthTone(320-i*40,0.13,0.10,'sine',i*0.16,180); synthNoise(0.3,0.05,2400,'highpass',0.6,0.05); };
+const sfxSit=()=>{ synthNoise(0.18,0.08,600,'lowpass',0.8); synthTone(220,0.12,0.04,'triangle',0.02,180); };
+const sfxStand=()=>{ synthNoise(0.12,0.06,900,'bandpass',0.7); };
+const sfxBikeOn=()=>{ synthNoise(0.16,0.09,1800,'bandpass',1); synthTone(1568,0.18,0.05,'sine',0.1); };
+const sfxBikeOff=()=>{ synthNoise(0.14,0.08,700,'lowpass',0.8); playSfx('land',0.4,0.9); };
+const sfxJump=()=>{ synthNoise(0.16,0.06,1200,'bandpass',0.6); };
+const sfxPant=()=>{ for(let i=0;i<3;i++) synthNoise(0.16,0.09,900,'bandpass',0.5,i*0.24); };
+const sfxHit=(kill)=>{ synthTone(kill?1568:1175,0.07,0.12,'square'); if(kill) synthTone(2093,0.12,0.10,'square',0.06); };
+const sfxDown=()=>{ synthNoise(0.3,0.22,420,'lowpass',0.6,0.08); synthTone(196,0.4,0.12,'triangle',0.05,98); };
+const sfxGetUp=()=>{ synthNoise(0.2,0.07,800,'bandpass',0.6); synthTone(523,0.16,0.05,'sine',0.08,784); };
+const sfxHurt=()=>{ synthTone(660,0.14,0.10,'triangle',0,440); synthNoise(0.1,0.10,1400,'bandpass',0.8); };
+const sfxMobStart=()=>{ synthTone(110,0.7,0.16,'sawtooth',0,82); synthNoise(0.6,0.10,500,'lowpass',0.6); };
+const sfxMobHit=()=>{ const pan=Math.random()*1.4-0.7; synthNoise(0.13,0.30,520,'lowpass',0.6,0,pan); synthTone(98,0.16,0.18,'sine',0,61,pan); };
+const sfxHeartbeat=()=>{ synthTone(58,0.16,0.34,'sine',0,44); synthTone(52,0.14,0.24,'sine',0.22,40); };
+const sfxDeathFall=()=>{ synthNoise(0.5,0.28,380,'lowpass',0.5); synthTone(220,1.6,0.10,'triangle',0.1,55); sfxHeartbeat(); };
+const sfxRicochet=()=>{ synthTone(2400,0.22,0.06,'sine',0.05,900,Math.random()-0.5); };
+const sfxShell=()=>{ synthNoise(0.05,0.10,4200,'highpass',1.2,0.32,0.5); synthNoise(0.04,0.07,3400,'highpass',1.2,0.48,0.55); };
 const sfxRustle=(v=0.16)=>{ synthNoise(0.7,v,2600,'bandpass',0.5); synthNoise(0.5,v*0.7,4200,'highpass',0.7,0.12); };
 const sfxPage=()=>{ synthNoise(0.22,0.14,1800,'bandpass',0.6); synthNoise(0.18,0.10,2400,'bandpass',0.6,0.16); };
 const sfxChime=()=>{ synthTone(1318,0.5,0.10); synthTone(1760,0.6,0.08,'sine',0.09); synthTone(2637,0.5,0.04,'sine',0.18); };
@@ -2817,7 +2880,7 @@ const ambLayers={};
 function makeAmbLayer(freq,type,q){ const ctx=ensureSfxCtx(); if(!ctx)return null;
 const src=ctx.createBufferSource(); src.buffer=sfxNoiseBuf; src.loop=true;
 const f=ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
-const g=ctx.createGain(); g.gain.value=0; src.connect(f).connect(g).connect(ctx.destination); src.start();
+const g=ctx.createGain(); g.gain.value=0; src.connect(f).connect(g).connect(sfxDest(ctx)); src.start();
 return {src,f,g}; }
 function startAmbLayers(){ if(ambLayers.wind) return;
 ambLayers.wind=makeAmbLayer(420,'lowpass',0.6);
@@ -2884,7 +2947,7 @@ try{ // WebAudio解码后双源crossfade无缝循环;对话/语音/音效走各�
 ambientCtx=bellCtx||new (window.AudioContext||window.webkitAudioContext)(); bellCtx=ambientCtx;
 if (ambientCtx.state==='suspended') await ambientCtx.resume();
 ambientGain=ambientCtx.createGain(); ambientGain.gain.value=0;
-ambientGain.connect(ambientCtx.destination);
+ambientGain.connect(sfxDest(ambientCtx));
 const resp=await fetch('assets/audio/birds.mp3');
 ambientBuf=await ambientCtx.decodeAudioData(await resp.arrayBuffer());
 playAmbientSegment(ambientCtx.currentTime+0.05,true);
@@ -2942,9 +3005,26 @@ addEventListener('blur',()=>{ dragging=false; dragId=null; for(const k in keys) 
 /* 指针锁定（桌面端）：点击画面锁定鼠标隐藏光标，移动转视角，Esc 释放 */
 const isCoarsePointer=matchMedia('(pointer:coarse)').matches;
 const gunCrosshair=document.createElement('div');
-gunCrosshair.textContent='＋';
-gunCrosshair.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:rgba(255,255,255,.75);font-size:18px;pointer-events:none;display:none;z-index:5;text-shadow:0 0 4px #000';
+gunCrosshair.innerHTML='<i class="ch t"></i><i class="ch b"></i><i class="ch l"></i><i class="ch r"></i><i class="ch dot"></i>';
+gunCrosshair.style.cssText='position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;display:none;z-index:6;--gap:7px';
+const _chStyle=document.createElement('style');
+_chStyle.textContent='#gunCrosshair .ch{position:absolute;background:rgba(255,255,255,.92);box-shadow:0 0 3px #000,0 0 1px #000;border-radius:1px}'
++'#gunCrosshair .t{width:2px;height:9px;left:-1px;bottom:var(--gap)}#gunCrosshair .b{width:2px;height:9px;left:-1px;top:var(--gap)}'
++'#gunCrosshair .l{height:2px;width:9px;top:-1px;right:var(--gap)}#gunCrosshair .r{height:2px;width:9px;top:-1px;left:var(--gap)}'
++'#gunCrosshair .dot{width:3px;height:3px;left:-1.5px;top:-1.5px;border-radius:50%;background:#ffd76a}';
+document.head.appendChild(_chStyle); gunCrosshair.id='gunCrosshair';
 document.body.appendChild(gunCrosshair);
+const hitMarker=document.createElement('div');
+hitMarker.textContent='✕';
+hitMarker.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(1.4);color:#fff;font-size:26px;font-weight:900;pointer-events:none;display:none;z-index:7;text-shadow:0 0 6px #000';
+document.body.appendChild(hitMarker);
+let hitMarkerT=0;
+function showHitMarker(kill){ hitMarker.style.color=kill?'#ff4757':'#ffffff'; hitMarker.style.display='block'; hitMarkerT=0.22; sfxHit(kill); }
+const hitVignette=document.createElement('div');
+hitVignette.style.cssText='position:fixed;inset:0;z-index:6;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(200,20,30,.55) 100%)';
+document.body.appendChild(hitVignette);
+function flashHitVignette(){ hitVignette.style.transition='none'; hitVignette.style.opacity='1';
+requestAnimationFrame(()=>{ hitVignette.style.transition='opacity .45s'; hitVignette.style.opacity='0'; }); }
 const pointerLocked=()=>document.pointerLockElement===renderer.domElement;
 // 手机开枪按钮:装备手枪时右下动作区上方出现,点它开枪(拖屏转视角不误触);准心装备枪就显示,不再只限鼠标锁定
 const btnFire=document.createElement('button');
@@ -3133,7 +3213,7 @@ o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.a
 o.bubbleUntil=performance.now()+3200; o.bubbleExpr='hap'; }
 pushLog(profile.name,'（送给'+ch.name+g.item+'）');
 histories[id].push({role:'user',content:`（玩家刚刚送了你${g.item}。${sc.react}。下次说话时自然地提一下这份礼物）`});
-sfxChime();
+sfxGift();
 toast(`🎁 送给${ch.name}${g.item}，${sc.react} 好感+${sc.aff}`);
 return sc;
 }
@@ -3141,7 +3221,7 @@ function openShop(shopName){
 unlockPointer();
 const items=SHOP_CATALOG[shopName]||[[ '🎁',SHOP_ITEMS[shopName]||'一份小礼物','',[] ]];
 giftCard('🎁 '+shopName,'选一件买下收进背包，聊天时当面送给她',items.map(([icon,name,desc,tags])=>({icon,name,desc,right:'买下',onClick:()=>{
-playSfx('click',0.9);
+sfxBuy();
 if (tags.includes('香肠')){ bagItems.sausage++; saveBagItems(); renderEquipBar(); closeGiftPanel();
 toast('🌭 买了香肠收进背包（共'+bagItems.sausage+'根）'); return; }
 giftBag.push({item:name,icon,shop:shopName,tags,desc}); saveGiftBag(); renderEquipBar();
@@ -3200,7 +3280,7 @@ if (hasGun()){ toast('🔫 背包里已经有一把手枪了'); return; }
 giftBag.push({item:'一把手枪',icon:'🔫',shop:'街道角落',tags:['手枪'],desc:'沉甸甸的,是真家伙…'});
 saveGiftBag(); gunPickup.visible=false; gunGlint.material.opacity=0;
 localStorage.setItem('xyl3d_gunTaken','1');
-playSfx('click',1,0.7); synthNoise(0.12,0.15,2400,'highpass',0.7);
+sfxPickup(); gunCockSfx();
 toast('🔫 捡到一把手枪，收进背包…装备栏按 2 拿在手上');
 renderEquipBar();
 }
@@ -3225,7 +3305,15 @@ new THREE.MeshStandardMaterial({color:0xffd76a,roughness:0.4}));
 ribbon.position.y=0.045; vmGift.add(ribbon); vmGroup.add(vmGift);
 const muzzleFlash=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,color:0xffc860,transparent:true,opacity:0,depthWrite:false}));
 muzzleFlash.scale.set(0.3,0.3,1); muzzleFlash.position.set(0,0.02,-0.22); vmGun.add(muzzleFlash);
-let gunRaiseT=0, gunRecoilT=0;
+let gunRaiseT=0, gunRecoilT=0, gunCdT=0, gunSpread=0, gunFovT=0;
+const muzzleLight=new THREE.PointLight(0xffb060,0,9,2); muzzleLight.position.set(0,0.05,-0.3); vmGun.add(muzzleLight);
+const tracerMat=new THREE.LineBasicMaterial({color:0xffd98a,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
+const tracerGeo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
+const tracer=new THREE.Line(tracerGeo,tracerMat); tracer.frustumCulled=false; scene.add(tracer);
+let tracerT=0;
+function fireTracer(to){ const from=new THREE.Vector3(); muzzleFlash.getWorldPosition(from);
+const pos=tracerGeo.attributes.position; pos.setXYZ(0,from.x,from.y,from.z); pos.setXYZ(1,to.x,to.y,to.z); pos.needsUpdate=true;
+tracerMat.opacity=0.9; tracerT=0.07; }
 // 装备栏 UI
 const equipBar=document.createElement('div');
 equipBar.style.cssText='position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:none;gap:6px;z-index:19';
@@ -3258,7 +3346,7 @@ k==='sausage'?'🌭 背包里没香肠了，去商店买':k==='drink'?'🥤 背�
 return; }
 equipped=k; localStorage.setItem('xyl3d_equipped',k);
 if (k==='gun'&&IS_TOUCH) toast('🔫 点右下开枪按钮开枪，拖屏瞄准');
-playSfx('click',0.6,1.2); renderEquipBar();
+sfxEquip(); if(k==='gun') gunCockSfx(); renderEquipBar();
 }
 function cycleEquip(){
 const order=EQUIP_DEFS.map(d=>d[0]).filter(k=>k==='hand'||equipCount(k)>0);
@@ -3269,7 +3357,7 @@ if (equipped==='gun'){ if(talkingTo) scareWithGun(talkingTo); else shootGun(); r
 if (equipped==='drink'){
 if (bagItems.drink<=0){ toast('🥤 没饮料了'); return; }
 bagItems.drink--; saveBagItems(); stamina=Math.min(100,stamina+45); exhausted=false;
-playSfx('vending',0.7,1.3); toast('🥤 咕咚咕咚喝完，体力恢复了'); renderEquipBar(); return; }
+sfxDrink(); toast('🥤 咕咚咕咚喝完，体力恢复了'); renderEquipBar(); return; }
 if (talkingTo){ if(equipped==='gift') openGiftBag(); else feedSausage(); return; }
 feedCat();
 }
@@ -3284,7 +3372,7 @@ btnBag.textContent=dynT('🎒 背包');
 btnBag.style.cssText='position:fixed;right:14px;top:118px;z-index:19;background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 16px;font-size:14px;cursor:pointer;display:none';
 document.body.appendChild(btnBag);
 btnBag.onclick=()=>{
-unlockPointer();
+sfxUiOpen(); unlockPointer();
 const rows=EQUIP_DEFS.slice(1).map(([k,icon,name])=>({icon,name:name+' ×'+equipCount(k),
 desc:k==='gun'?'装备后左键开枪 · 聊天可举枪吓人':k==='sausage'?'装备后 F 喂猫/喂她':k==='drink'?'装备后 F 喝,回体力':'聊天时点「送礼物」选一件当面送',
 right:equipped===k?'手持中':'装备',onClick:()=>{ equipItem(k); closeGiftPanel(); }}));
@@ -3295,8 +3383,9 @@ giftCard('🎒 背包','礼物 / 手枪 / 香肠 / 饮料都在这,点装备切�
 function damageChar(id,dmg){
 const o=charObjs[id]; if(!o||o.down) return;
 o.hp=(o.hp===undefined?100:o.hp)-dmg;
+sfxHurt();
 o.startleT=0.5; setExpr(id,o.hp<=0?'cry':'sur'); showCrashBubble(o,o.hp<=0?'💀':'💥',2200); o.exprResetT=3;
-if (o.hp<=0){ o.down=true; o.downT=60;
+if (o.hp<=0){ o.down=true; o.downT=60; o.downFallT=0; sfxDown(); if(mobActive&&mobAttackersAlive()<=0) stopMobNoAttackers();
 const ch=CHARACTERS.find(c=>c.id===id);
 toast('💀 '+ch.name+'倒下了…');
 pushLog('旁白','💀 '+ch.name+'受伤倒地，起不来了');
@@ -3306,17 +3395,22 @@ if (talkingTo===id) closeDialog();
 function damageAnimal(c,dmg){
 if(!c||c.down) return;
 c.hp=(c.hp===undefined?50:c.hp)-dmg;
+playSfx(c.sound,0.9,1.35); sfxHurt();
 c.fleeT=3; c.heartT=0;
-if (c.hp<=0){ c.down=true; c.downT=45; c.state='down';
+if (c.hp<=0){ c.down=true; c.downT=45; c.downFallT=0; c.state='down'; sfxDown(); if(mobActive&&mobAttackersAlive()<=0) stopMobNoAttackers();
 toast('💀 '+c.name+'倒下了…');
 pushLog('旁白','💀 '+c.name+'受伤倒地');
 } else toast('💥 '+c.name+'受伤了，吓得逃开！');
 }
 function gunCockSfx(){ synthNoise(0.05,0.25,3200,'highpass',0.8); synthNoise(0.06,0.3,1800,'bandpass',2,0.09); }
-function gunShotSfx(){
-synthNoise(0.28,0.9,900,'lowpass',0.5);
-synthNoise(0.08,0.8,3500,'highpass',0.6);
-synthNoise(0.5,0.25,300,'lowpass',0.5,0.05);
+function gunShotSfx(){ // 分层:击发脆响+枪口爆轰+低频胸腔感+街道回声+弹壳落地
+synthNoise(0.045,0.55,5200,'highpass',0.7);
+synthNoise(0.16,1.0,1600,'bandpass',0.45);
+synthNoise(0.34,0.85,420,'lowpass',0.5,0.01);
+synthTone(72,0.22,0.5,'sine',0,44);
+synthNoise(0.45,0.16,700,'bandpass',0.6,0.14,-0.35);
+synthNoise(0.4,0.10,520,'bandpass',0.6,0.30,0.4);
+sfxShell();
 }
 function scareWithGun(id){
 if (!hasGun()||busy) return;
@@ -3331,10 +3425,13 @@ if (talkingTo===id&&!mobActive)
 askAI(id,'（玩家突然掏出一把手枪，枪口正对着你。你吓坏了，声音发抖，害怕又不敢乱动，自然地反应）');
 }
 function shootGun(targetId){
-if (!hasGun()) return;
+if (!hasGun()||gunCdT>0||deathSeqT>=0) return;
+gunCdT=0.30; gunSpread=Math.min(1,gunSpread+0.75); gunFovT=1;
 equipped='gun'; renderEquipBar(); gunRaiseT=1.2; gunRecoilT=1; gunShotSfx();
-muzzleFlash.material.opacity=0.95;
-crashShakeT=Math.max(crashShakeT,0.35);
+muzzleFlash.material.opacity=0.95; muzzleFlash.material.rotation=Math.random()*6.28;
+const _fs=0.42+Math.random()*0.22; muzzleFlash.scale.set(_fs,_fs,1); muzzleLight.intensity=26;
+player.pitch=Math.min(0.9,player.pitch+0.020); player.yaw+=(Math.random()-0.5)*0.007; // 镜头上跳
+crashShakeT=Math.max(crashShakeT,0.22);
 // 判定命中:对话中打当前人;街上打准星方向最近的人/动物(14m内)
 let hitChar=null,hitAnimal=null;
 if (targetId) hitChar=targetId;
@@ -3349,10 +3446,13 @@ for (const c of cats){ if(!c.ready||c.down) continue;
 const dx=c.pos[0]-player.pos.x,dz=c.pos[1]-player.pos.z,d=Math.hypot(dx,dz);
 if(d<14&&d>0.1){ const dot=(dx*fx+dz*fz)/d; if(dot>best){best=dot;hitAnimal=c;hitChar=null;} } }
 }
+const _fwd=new THREE.Vector3(-Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),-Math.cos(player.yaw)*Math.cos(player.pitch));
 if (hitChar){
 const ch=CHARACTERS.find(c=>c.id===hitChar);
+fireTracer(new THREE.Vector3(ch.pos[0],1.05,ch.pos[1]));
+ch.pos[0]+= _fwd.x*0.22; ch.pos[1]+= _fwd.z*0.22; // 击退
 addAff(hitChar,-10);
-damageChar(hitChar,25); // 手枪25伤害
+damageChar(hitChar,25); showHitMarker(!!(charObjs[hitChar]&&charObjs[hitChar].down)); // 手枪25伤害+命中标记
 recordCrash(ch.name,'shot',-10,35,hitChar); // 罪恶大涨,满了围殴
 toast('💥 你开枪打中了'+ch.name+'！罪恶+35');
 for (const c2 of CHARACTERS) if(c2.id!==hitChar&&charObjs[c2.id]&&!charObjs[c2.id].down){
@@ -3360,12 +3460,15 @@ setExpr(c2.id,'sur'); showCrashBubble(charObjs[c2.id],'😱',2400); }
 if (talkingTo===hitChar&&!mobActive&&!(charObjs[hitChar]&&charObjs[hitChar].down))
 askAI(hitChar,'（玩家刚刚开枪打中了你，你受伤了，又疼又怕，声音发抖，自然地反应）');
 } else if (hitAnimal){
+fireTracer(new THREE.Vector3(hitAnimal.pos[0],0.35,hitAnimal.pos[1]));
+hitAnimal.pos[0]+=_fwd.x*0.3; hitAnimal.pos[1]+=_fwd.z*0.3;
 hitAnimal.aff=Math.max(0,hitAnimal.aff-5); localStorage.setItem(hitAnimal.affKey,hitAnimal.aff);
-damageAnimal(hitAnimal,25);
+damageAnimal(hitAnimal,25); showHitMarker(!!hitAnimal.down);
 recordCrash(hitAnimal.name,'shot',-5,25,null,hitAnimal);
 toast('💥 你开枪打中了'+hitAnimal.name+'！罪恶+25');
 renderAff();
-} else toast('💥 砰！子弹打空了，街上的人都吓了一跳');
+} else { fireTracer(camera.position.clone().add(_fwd.multiplyScalar(16))); sfxRicochet();
+toast('💥 砰！子弹打空了，街上的人都吓了一跳'); }
 }
 function updateEquip(dt,t){
 btnBag.style.display=started?'block':'none';
@@ -3383,24 +3486,37 @@ const fireDisp=gunOut&&IS_TOUCH&&!talkingTo?'block':'none';
 if (btnFire.style.display!==fireDisp){ btnFire.style.display=fireDisp;
 btnFire.innerHTML='🔫<br>'+dynT('开枪'); }
 if (gunRaiseT>0) gunRaiseT-=dt;
-if (gunRecoilT>0) gunRecoilT=Math.max(0,gunRecoilT-dt*7);
+if (gunCdT>0) gunCdT-=dt;
+if (gunRecoilT>0) gunRecoilT=Math.max(0,gunRecoilT-dt*4.6); // 后坐回正更慢,有重量
+gunSpread=Math.max(0,gunSpread-dt*2.6);
+if (gunFovT>0) gunFovT=Math.max(0,gunFovT-dt*5);
+if (hitMarkerT>0){ hitMarkerT-=dt; hitMarker.style.transform=`translate(-50%,-50%) scale(${1.4-hitMarkerT*1.8})`;
+if(hitMarkerT<=0) hitMarker.style.display='none'; }
+if (tracerT>0){ tracerT-=dt; tracerMat.opacity=Math.max(0,tracerT/0.07)*0.9; }
+if (muzzleLight.intensity>0) muzzleLight.intensity=Math.max(0,muzzleLight.intensity-dt*260);
+const moveSpread=(typeof actualSpeed!=='undefined'?Math.min(0.5,actualSpeed*0.05):0);
+gunCrosshair.style.setProperty('--gap',(6+gunSpread*17+moveSpread*12).toFixed(1)+'px'); // 准心随移动/连射扩散
 const raise=gunRaiseT>0?1:0;
-vmGroup.position.y+=(((raise?-0.14:-0.26)+Math.sin(t*1.7)*0.004)-vmGroup.position.y)*Math.min(1,dt*10);
-vmGroup.position.z=-0.5+gunRecoilT*0.07;
-vmGroup.rotation.x=gunRecoilT*0.35+(raise?0:0.12);
-if (muzzleFlash.material.opacity>0) muzzleFlash.material.opacity=Math.max(0,muzzleFlash.material.opacity-dt*9);
+const rec=gunRecoilT*gunRecoilT; // 快出慢回
+vmGroup.position.y+=(((raise?-0.14:-0.26)+Math.sin(t*1.7)*0.004+rec*0.035)-vmGroup.position.y)*Math.min(1,dt*14);
+vmGroup.position.z=-0.5+rec*0.11;
+vmGroup.rotation.x=rec*0.58+(raise?0:0.12);
+vmGroup.rotation.z=rec*0.06;
+if (muzzleFlash.material.opacity>0) muzzleFlash.material.opacity=Math.max(0,muzzleFlash.material.opacity-dt*14);
 if (gunPickup.visible){
 const d=Math.hypot(player.pos.x-8.25,player.pos.z+17.35);
 gunGlint.material.opacity=d<4?(0.25+0.2*Math.sin(t*4)):0;
 }
 // 动物倒地/爬起
 for (const c of cats){
-if (c.down){ c.downT-=dt;
-if(c.group) c.group.rotation.z+=(1.5-c.group.rotation.z)*Math.min(1,dt*6);
-if(c.downT<=0){ c.down=false; c.hp=25; c.state='idle';
-if(c.group)c.group.rotation.z=0; toast('💫 '+c.name+'摇摇晃晃爬起来了…'); } }
+if (c.down){ c.downT-=dt; c.downFallT=Math.min(1,(c.downFallT||0)+dt*1.8);
+const fk=c.downFallT, fe=fk<0.72?(fk/0.72)*(fk/0.72):1+Math.sin((fk-0.72)/0.28*Math.PI)*0.05;
+if(c.group) c.group.rotation.z=1.5*fe;
+if(c.downT<=0){ c.down=false; c.hp=25; c.state='idle'; c.downFallT=0;
+if(c.group)c.group.rotation.z=0; if(typeof sfxGetUp==='function')sfxGetUp(); toast('💫 '+c.name+'摇摇晃晃爬起来了…'); } }
 }
 }
+vmGun.visible=vmSausage.visible=vmDrink.visible=vmGift.visible=false; vmGroup.visible=false; // 初始全藏,updateEquip 按装备显示,防四件叠一起闪现
 renderEquipBar();
 
 function nearestInteract(){
@@ -3484,9 +3600,9 @@ else if (it.kind==='vending'){ sfxCoin(); playSfx('vending',1); canT=1.6; drinkC
 drinkCan.position.set(7.0,0.85,-16); setTimeout(()=>playSfx('land',0.7,0.8),500);
 bagItems.drink++; saveBagItems(); renderEquipBar();
 toast('🥤 售货机哐当一声，饮料收进背包（共'+bagItems.drink+'罐），装备后按 F 喝'); }
-else if (it.kind==='sit'){ if (sitting){ sitting=null; toast('你站了起来'); }
+else if (it.kind==='sit'){ if (sitting){ sitting=null; sfxStand(); toast('你站了起来'); }
 else { sitting={x:it.x,z:it.z}; player.pos.x=it.x; player.pos.z=it.z;
-toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); synthNoise(0.25,0.06,500,'lowpass',0.8); } }
+toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); sfxSit(); } }
 else if (it.kind==='study'){ sfxPage(); setTimeout(sfxPage,420);
 toast('📚 学习角摆着漫画和习题集，你随手翻了几页'); }
 else if (it.kind==='tree'){ it.g.userData.shake=1.2; sfxRustle(it.g.userData.kind==='sakura'?0.20:0.15);
@@ -3502,13 +3618,13 @@ window.__burstCrown=bc;
 for(let i=0;i<a.count;i++){ const ang=Math.random()*Math.PI*2, rr=Math.sqrt(Math.random())*bc.r;
 a.setXYZ(i,bc.x+Math.cos(ang)*rr,bc.top-Math.pow(rr/bc.r,2)*bc.drop+Math.random()*0.4,bc.z+Math.sin(ang)*rr); }
 a.needsUpdate=true; toast(isSakura?'🌸 哗啦啦，樱花落了你一头':'🌳 哗啦啦，绿叶落了你一头'); }
-else if (it.kind==='bike'){ riding=true; sitting=null; crouchToggle=false; ringBell();
+else if (it.kind==='bike'){ riding=true; sitting=null; crouchToggle=false; sfxBikeOn(); ringBell();
 toast(IS_TOUCH?'🚲 骑上自行车！移动加速，点铃铛键按铃，点互动键下车':'🚲 骑上自行车！移动加速，B 按铃铛，E 下车'); }
 else if (it.kind==='bikeOff'){ riding=false;
 bike.pos=[player.pos.x+Math.cos(player.yaw)*0.9,player.pos.z-Math.sin(player.yaw)*0.9];
 bike.group.position.set(bike.pos[0],groundY(bike.pos[0],bike.pos[1]),bike.pos[1]);
 bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
-playSfx('land',0.5,0.9); toast('🚲 下车了，自行车停在这儿'); }
+sfxBikeOff(); toast('🚲 下车了，自行车停在这儿'); }
 else if (it.kind==='shop'){ openShop(it.sp.name); } // 进店选礼物列表→选人送,好感按喜好
 updateInteractTip(); // 立刻刷新提示/手机按钮字(上车变下车/铃铛),不等下一帧
 }
@@ -3537,6 +3653,16 @@ sausage.lookAt(mouth.x+Math.sin(fc.yaw),mouth.y,mouth.z+Math.cos(fc.yaw)); sausa
 let bobT=0, smoothGy=null, moveVX=0, moveVZ=0, actualSpeed=0, bobAmp=0, prevRiding=false; // GPT手感:加减速/FOV/bob // smoothGy=平滑后的脚下地面高(镜头用)
 function updatePlayer(dt){
 if (!started) return;
+if (deathSeqT>=0){ // 死亡演出:镜头倒地侧倾+渐黑+心跳,全场已冻结,2.9秒后结算
+deathSeqT+=dt; const k=Math.min(1,deathSeqT/2.3), e=k*k*(3-2*k);
+camera.rotation.order='YXZ';
+camera.position.set(deathCam.x,deathCam.eye+(0.34-deathCam.eye)*e,deathCam.z);
+camera.rotation.y=deathCam.yaw+e*0.25; camera.rotation.x=deathCam.pitch-e*0.55; camera.rotation.z=e*0.85;
+const fade=document.getElementById('deathFade'); if(fade) fade.style.opacity=String(Math.min(1,Math.max(0,(deathSeqT-0.55)/2.1)));
+const stage=deathSeqT>1.9?2:deathSeqT>1.0?1:0;
+if(stage>deathBeatStage){ deathBeatStage=stage; sfxHeartbeat(); }
+if(deathSeqT>=2.9) doDeathReset();
+return; }
 let f=0,s=0;
 if (keys.KeyW||keys.ArrowUp) f+=1;
 if (keys.KeyS||keys.ArrowDown) f-=1;
@@ -3566,7 +3692,7 @@ const wantRun = !riding && (keys.ShiftLeft||keys.ShiftRight||touchRun) && moving
 let running=false;
 if (wantRun && !exhausted && stamina>0){
 running=true; stamina=Math.max(0,stamina-22*dt); lastRunAt=performance.now();
-if (stamina<=0){ exhausted=true; toast('没体力了，喘口气…'); }
+if (stamina<=0){ exhausted=true; sfxPant(); toast('没体力了，喘口气…'); }
 } else if (performance.now()-lastRunAt>800){
 stamina=Math.min(100,stamina+14*dt);
 if (exhausted && stamina>25) exhausted=false;
@@ -3648,7 +3774,7 @@ const targetAmp=locomoting?(riding?0.004:crouching?0.007:running?0.025:0.016):0;
 bobAmp+=(targetAmp-bobAmp)*(1-Math.exp(-15*dt));
 const bob=Math.sin(bobT)*bobAmp;
 const motionT=THREE.MathUtils.smoothstep(actualSpeed,3.6,riding?10.2:7.2);
-const targetFov=talkingTo?66:66+motionT*(riding?7:4);
+const targetFov=(talkingTo?66:66+motionT*(riding?7:4))+(typeof gunFovT!=='undefined'?gunFovT*2.2:0);
 if(Math.abs(camera.fov-targetFov)>0.01){ camera.fov+=(targetFov-camera.fov)*(1-Math.exp(-8*dt)); camera.updateProjectionMatrix(); }
 // 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
@@ -3673,7 +3799,7 @@ const p=document.getElementById('affPanel'); if(!p) return;
 p.classList.toggle('collapsed',!affOpen);
 const a=document.getElementById('affArrow'); if(a) a.textContent=affOpen?'▾':'▸';
 }
-function toggleAff(){ affOpen=!affOpen; lsSet('xyl3d_affOpen',affOpen?'1':'0'); applyAffOpen(); playSfx('click',0.6); }
+function toggleAff(){ affOpen=!affOpen; lsSet('xyl3d_affOpen',affOpen?'1':'0'); applyAffOpen(); if(affOpen)sfxUiOpen(); else sfxUiClose(); }
 document.getElementById('affToggle')?.addEventListener('click',toggleAff);
 applyAffOpen();
 function renderAff(changedId, delta){
@@ -3893,6 +4019,7 @@ toYaw:player.yaw+dyaw,toPitch:pitch};
 }
 
 function openDialog(id){
+sfxUiOpen();
 if(charObjs[id]&&charObjs[id].down){ toast('💫 她倒在地上起不来，没法说话…'); return; }
 unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
@@ -3909,6 +4036,7 @@ askAI(id, first
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
+sfxUiClose();
 if (aiAbort){ aiAbort.__closed=true; try{aiAbort.abort();}catch(e){} }
 dlgFrameAnim=null; clearInterval(typeTimer); typeTimer=null; typing=false;
 lineSeq++; waitingVoice=false; currentPresent=null;
@@ -4952,15 +5080,19 @@ if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
-updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt); updatePigeons(dt,t); updateBike(); updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
+updatePrecip(dt,t); updateParticles(dt,t); updateCat(deathSeqT>=0?0:dt); updatePigeons(deathSeqT>=0?0:dt,t); // 死亡演出:动物停住不动
+updateBike(); updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
 if(started&&guilt>0&&!mobActive){ guilt=Math.max(0,guilt-dt/18);
 if(Math.floor(guilt)!==Math.floor(guilt+dt/18)){ saveGuilt(); renderAff();}}
-if(started&&mobActive){ mobT+=dt; mobHitT+=dt;
+if(started&&mobActive&&deathSeqT<0){
+if(mobAttackersAlive()<=0) stopMobNoAttackers(); // 所有人都死了:立刻停打,不再扣罪恶/震屏
+else { mobT+=dt; mobHitT+=dt; mobPunchT+=dt;
 guilt=Math.max(0,guilt-dt*3.4);
 crashShakeT=Math.max(crashShakeT,0.18);
+if(mobPunchT>=0.55){ mobPunchT=0; if(typeof sfxMobHit==='function') sfxMobHit(); flashHitVignette(); }
 if(mobHitT>=5){ mobHitT=0; for(const ch of CHARACTERS) addAff(ch.id,-1); renderAff();}
 else if(Math.floor(mobT*2)!==Math.floor((mobT-dt)*2)) renderAff();
-if(guilt<=0){ toast('💀 你被围殴打死了…'); deathReset();}}
+if(guilt<=0) deathReset(); }}
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 updateLampPool();
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
@@ -4987,8 +5119,10 @@ if(o.startleT>0){ o.startleT-=dt;
 hopY=Math.sin(Math.max(0,1-o.startleT/0.5)*Math.PI)*0.22; // 吓一跳原地蹦
 if(o.startleT<=0){ setExpr(ch.id,'ann'); showCrashBubble(o,'💢',1600); o.exprResetT=2.2; } }
 o.group.position.set(ch.pos[0]+Math.sin(o.roam.yaw)*(o.mobKick||0)*0.34,0.14+(o.crashY||0)+hopY+(o.mobKick||0)*0.10,ch.pos[1]+Math.cos(o.roam.yaw)*(o.mobKick||0)*0.34);
-if(o.down){ o.downT-=dt; o.group.rotation.x+=(-1.45-o.group.rotation.x)*Math.min(1,dt*6);
-if(o.downT<=0){ o.down=false; o.hp=50; o.group.rotation.x=0; setExpr(ch.id,'nrm'); toast('💫 '+ch.name+'摇摇晃晃爬起来了…'); } }
+if(o.down){ o.downT-=dt; o.downFallT=Math.min(1,(o.downFallT||0)+dt*1.6);
+const fk=o.downFallT, fe=fk<0.72? (fk/0.72)*(fk/0.72) : 1+Math.sin((fk-0.72)/0.28*Math.PI)*0.045; // 加速倒下+落地小回弹
+o.group.rotation.x=-1.48*fe;
+if(o.downT<=0){ o.down=false; o.hp=50; o.downFallT=0; o.group.rotation.x=0; setExpr(ch.id,'nrm'); if(typeof sfxGetUp==='function')sfxGetUp(); toast('💫 '+ch.name+'摇摇晃晃爬起来了…'); } }
 else if(o.group.rotation.x) o.group.rotation.x*=Math.max(0,1-dt*6);
 if(o.model) o.model.rotation.x=-(o.mobKick||0)*0.28;
 // Y 轴 billboard；立绘走动时轻微上下浮动+左右摇模拟步伐（幅度小，不飘）
@@ -5026,7 +5160,7 @@ if (o.model){
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
  const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
  if (o.poseSaved) for (const [bone,q] of o.poseSaved) bone.quaternion.copy(q);
- if (o.mixer) o.mixer.update(dt);
+ if (o.mixer) o.mixer.update(deathSeqT>=0?0:(o.down?dt*Math.max(0,1-(o.downFallT||0)*1.4):dt)); // 倒地后动画渐停,不躺着还动
  o.poseSaved=offsetBones.map(b=>[b,b.quaternion.clone()]);
  // 世界轴换算到骨骼本地轴再叠偏移（骨骼本地轴与世界轴不一致，直接绕本地轴无效）
  const applyWorldRot=(bone,worldAxis,deg)=>{
