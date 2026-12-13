@@ -453,12 +453,12 @@ g.fillStyle=gr; g.fillRect(0,0,128,128);
 const lampBulbs=[], lampGlows=[], lampLights=[], lampSpots=[], treeGroups=[], edgeGlows=[], streetLampGroups=[], plazaLampGroups=[]; // edgeGlows=广场边缘地灯光晕(小号,applyEnv单独调)
 {
 const poleMat = new THREE.MeshStandardMaterial({color:0x2e2a3a, roughness:.6, metalness:.5});
-for (let z=-42; z<=42; z+=12) for (const s of [-1,1]){ if(s>0&&z>36) continue;
+for (let z=-42; z<=42; z+=12) for (const s of [-1,1]){ if(s>0&&z>36) continue; if(s>0&&z===-6) continue; // 豆浆铺门口路灯去掉(z+6=0正对店门)
 const g = new THREE.Group(); // 灯杆换真模型路灯(道具段加载),灯泡/光晕保留发光开关
 streetLampGroups.push({g,s});
-// 旧光球已删:只留光晕对准真模型灯罩(罩心在杆内侧0.55m、高4.35m,实测模型)
+// 旧光球已删:只留光晕对准真模型灯罩正下方(罩心距杆1.20m、罩底4.42m,顶点实测)
 const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex, transparent:true, depthWrite:false}));
-glow.scale.set(1.9,1.9,1); glow.position.set(-s*0.55,4.35,0); g.add(glow); lampGlows.push(glow);
+glow.scale.set(1.9,1.9,1); glow.position.set(-s*1.20,4.42,0); // 光晕移到灯罩正下方:实测模型罩心在臂端距杆1.20m/罩底高4.42m(旧0.55在臂中间错位) g.add(glow); lampGlows.push(glow);
 g.position.set(s*7.7,0.14,z + (s>0?6:0));
 scene.add(g); lampSpots.push({x:s*7.7,z:z+(s>0?6:0),glow,glows:[glow],on:true});
 }
@@ -492,7 +492,7 @@ gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128
 });
 const steamSprites=[];
 {
-const spots=[[7.65,1.02,-4.6],[7.65,1.02,5.4],[8.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
+const spots=[[7.55,1.02,-1.3],[7.55,1.02,2.3],[8.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
 for (let i=0;i<42;i++){
 const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0,depthWrite:false}));
 const base=spots[i%spots.length];
@@ -1041,9 +1041,9 @@ applyCharMode(); applyFaceTex(o);
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺真模型在 +x 侧 z=0.5（常一江家,loadBuilding soyhouse），桌椅摆门口
-const PROP_OBSTACLES=[[7.65,-4.6],[7.65,5.4],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[7.85,30],[0,54],
+const PROP_OBSTACLES=[[7.55,-1.3],[7.55,2.3],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[-7.85,-36],[0,54],
 [-6.0,-33],[-6.0,-21],[-6.0,-9],[-6.0,3],[-6.0,15],[-6.0,27],
-[6.0,-33],[6.0,-21],[6.0,-9],[6.0,3],[6.0,15],[6.0,27]]; // 溜达选点避让(桌椅/售货机/自行车/长椅/学习角/广场大樱花/街边小树两侧对称等距12m)
+[6.0,-33],[6.0,-21],[6.0,-9],[6.0,15],[6.0,27]]; // 溜达选点避让(豆浆铺门口桌椅/售货机/自行车/长椅/书店学习角/广场大樱花/街边小树,豆浆铺门口树已去)
 // 道具模型归一：按目标高度缩放、XZ 居中、脚底落人行道面 y=0.14，投/收阴影
 function loadProp(url,targetH,spots){
 gltfLoader.load(url,gltf=>{
@@ -1126,12 +1126,12 @@ window.__gardenLampsReady=true;
 },undefined,err=>console.warn('庭院灯模型加载失败',err));
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
 // 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
-// 第一组 z=-3.8:避开右侧路灯 z=-6(旧 z=-5.4 桌贴杆、凳 z=-6.15 灯杆直接插进凳子)
-loadProp('assets/models/breakfast-table.glb',0.78,[[7.65,-4.6,0.3],[7.65,5.4,-0.2]]);
+// 两组全在豆浆铺门口成组(z=-1.3/2.3,店门z=0.5留空;旧位在邻店/文具店门口已撤,门口树与路灯已去不挡)
+loadProp('assets/models/breakfast-table.glb',0.78,[[7.55,-1.3,0.3],[7.55,2.3,-0.2]]);
 loadProp('assets/models/stool.glb',0.45,[
-[7.65,-5.35,0],[7.65,-3.85,2.8],[6.95,-4.6,1.2],
-[7.65,4.65,0.5],[7.65,6.15,3.1],[6.95,5.4,-1.0]]);
-for (const tz of [-4.6,5.4]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
+[7.55,-2.05,0],[7.55,-0.55,2.8],[6.85,-1.3,1.2],
+[7.55,1.55,0.5],[7.55,3.05,3.1],[6.85,2.3,-1.0]]);
+for (const tz of [-1.3,2.3]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
 const bowl=new THREE.Group();
 const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.05,0.055,20,1,true),
 new THREE.MeshStandardMaterial({color:0xf6f2ea,roughness:0.35,side:THREE.DoubleSide}));
@@ -1145,7 +1145,7 @@ soy.rotation.x=-Math.PI/2; soy.position.y=0.05; bowl.add(soy);
 const foot=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.012,16),
 new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:0.4}));
 foot.position.y=0.006; bowl.add(foot);
-bowl.position.set(7.5,0.14+0.78,tz+0.12); scene.add(bowl);
+bowl.position.set(7.42,0.14+0.78,tz+0.12); scene.add(bowl);
 }
 // 售货机摆街边（豆浆铺同侧往南，贴店面朝马路）
 loadProp('assets/models/vending.glb',1.85,[[7.85,-16,-Math.PI/2]]);
@@ -1217,7 +1217,7 @@ return g;
 {
 const spots=[];
 // 两侧对称等距:每侧6棵、间距12m、z=-33..27,x=±6.0(冠半径约2.1,最远8.1<建筑门面8.28不穿墙;距最近路灯3.45m不穿灯)
-for (const sd of [-1,1]) for (const z of [-33,-21,-9,3,15,27]) spots.push([sd*6.0,z]);
+for (const sd of [-1,1]) for (const z of [-33,-21,-9,3,15,27]){ if(sd>0&&z===3) continue; spots.push([sd*6.0,z]); } // 豆浆铺门口树去掉(右侧z=3正对店门)
 const groups=spots.map(([x,z],i)=>{
 const g=new THREE.Group(); g.position.set(x,0.14,z);
 g.userData={x,z,shake:0,r:0.35,kind:'green'};
@@ -1247,8 +1247,8 @@ window.__sakuraReady=true;
 // 长椅:左侧人行道两张,靠店面朝马路(ry=PI/2 椅长沿街),可坐
 const BENCH_SPOTS=[[-7.55,24],[-7.55,-33]];
 loadProp('assets/models/bench.glb',0.9,BENCH_SPOTS.map(([x,z])=>[x,z,Math.PI/2]));
-// 学习角(书架):右侧贴店面,朝马路,E翻书
-loadProp('assets/models/study-corner.glb',1.9,[[7.85,30,-Math.PI/2]]);
+// 学习角(书柜):书店门口对位(左侧z=-36书店中心,贴店面朝马路,E翻书;旧位在宠物店对面已挪回)
+loadProp('assets/models/study-corner.glb',1.9,[[-7.85,-36,Math.PI/2]]);
 
 /* ================= 樱花广场:街北端圆形广场,大樱花居中 ================= */
 const PLAZA={x:0,z:54,r:13};
@@ -1480,7 +1480,7 @@ window.__plazaReady=true;
 /* ================= 南端街道尽头封口:建筑+绿篱+路牌+光幕雾墙樱花风暴墙 ================= */
 {
 const END_Z=-47.6; // 特效墙面(玩家南界-44,墙在前方3.6m外,建筑再后)
-// 校门牌楼:横跨街口,门卫室在左侧成组(模型下方加载),光幕雾墙在门后封口不露虚空
+// 校门牌楼:横跨街口,保安室在右侧成组(模型下方加载),校门后教学楼粗模立面封口不露虚空
 {
 const pillarMat=new THREE.MeshStandardMaterial({color:0x8a4a4a,roughness:.8});
 const beamMat=new THREE.MeshStandardMaterial({color:0x5e3a4a,roughness:.85});
@@ -1504,18 +1504,91 @@ roof.position.set(0,7.02,END_Z+sgn*0.52); roof.rotation.x=sgn*0.42; roof.castSha
 }
 const ridge=new THREE.Mesh(new THREE.BoxGeometry(12.4,0.22,0.34),tileMat);
 ridge.position.set(0,7.32,END_Z); scene.add(ridge);
-const gateSignTex=canvasTex(1024,192,(g,w,h)=>{
+const gateSignTex=canvasTex(1536,192,(g,w,h)=>{
 g.fillStyle='#3a2a4e'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,214,150,.95)'; g.lineWidth=8; g.strokeRect(12,12,w-24,h-24);
-g.fillStyle='#ffeec9'; g.font='bold 118px "PingFang SC","Microsoft YaHei",sans-serif';
-g.textAlign='center'; g.textBaseline='middle'; g.fillText('学 院 路',w/2,h/2+6);
+g.fillStyle='#ffeec9'; g.font='bold 104px "PingFang SC","Microsoft YaHei",sans-serif';
+g.textAlign='center'; g.textBaseline='middle'; g.fillText('清华附中学院路学校',w/2,h/2+6);
 });
-const gateSign=new THREE.Mesh(new THREE.PlaneGeometry(5.6,1.05),
+const gateSign=new THREE.Mesh(new THREE.PlaneGeometry(8.2,1.02),
 new THREE.MeshBasicMaterial({map:gateSignTex}));
 gateSign.position.set(0,6.0,END_Z+0.30); scene.add(gateSign);
 window.__schoolGate=true;
 }
-// 门卫室真模型:校门左侧成组,正面朝北对街道
+
+// 教学楼粗模立面:校门后正对街道,宽46m高15m封住南端虚空(旧立面找回)
+{
+const facadeTex=canvasTex(1536,512,(g,w,h)=>{
+g.fillStyle='#c9ae97'; g.fillRect(0,0,w,h);
+for(let i=0;i<2600;i++){ g.fillStyle=`rgba(90,60,45,${Math.random()*.10})`; g.fillRect(Math.random()*w,Math.random()*h,3,2); }
+g.fillStyle='#a87f63'; g.fillRect(0,0,w,26); g.fillRect(0,h-34,w,34);
+for(const fy of [118,226,334]){ g.fillStyle='rgba(255,240,220,.55)'; g.fillRect(0,fy,w,7); }
+// 窗格:4层x15列,中央底层留大门
+for(let r=0;r<4;r++) for(let c=0;c<15;c++){
+const x=52+c*96, y=44+r*108;
+if(r===3&&c>=6&&c<=8) continue;
+g.fillStyle='#5e4a42'; g.fillRect(x-5,y-5,64,76);
+const lit=Math.random()<0.42;
+g.fillStyle=lit?'#ffd98f':'#46506e'; g.fillRect(x,y,54,66);
+g.fillStyle='rgba(255,255,255,.28)'; g.fillRect(x,y,54,10);
+g.strokeStyle='rgba(40,30,40,.65)'; g.lineWidth=3;
+g.beginPath(); g.moveTo(x+27,y); g.lineTo(x+27,y+66); g.moveTo(x,y+33); g.lineTo(x+54,y+33); g.stroke();
+}
+// 中央大门+门楣
+g.fillStyle='#4a3448'; g.fillRect(w/2-118,h-150,236,150);
+g.fillStyle='#7fb2c9'; g.fillRect(w/2-104,h-138,92,138); g.fillRect(w/2+12,h-138,92,138);
+g.fillStyle='rgba(255,255,255,.30)'; g.fillRect(w/2-104,h-138,92,16); g.fillRect(w/2+12,h-138,92,16);
+g.fillStyle='#8a4a4a'; g.fillRect(w/2-150,h-172,300,22);
+});
+const sideMat=new THREE.MeshStandardMaterial({color:0xb99a80,roughness:.95});
+const frontMat=new THREE.MeshStandardMaterial({map:facadeTex,roughness:.92});
+const roofMat=new THREE.MeshStandardMaterial({color:0x5e4a5e,roughness:.95,flatShading:true});
+const hall=new THREE.Mesh(new THREE.BoxGeometry(46,15,5),[sideMat,sideMat,roofMat,sideMat,frontMat,sideMat]);
+hall.position.set(0,7.5,-58.5); hall.castShadow=true; hall.receiveShadow=true; scene.add(hall);
+const parapet=new THREE.Mesh(new THREE.BoxGeometry(46.8,0.8,5.8),roofMat);
+parapet.position.set(0,15.35,-58.5); parapet.castShadow=true; scene.add(parapet);
+const cornice=new THREE.Mesh(new THREE.BoxGeometry(46.5,0.45,5.5),
+new THREE.MeshStandardMaterial({color:0xe3cdb2,roughness:.9}));
+cornice.position.set(0,14.75,-58.5); scene.add(cornice);
+// 门廊:台阶+柱+雨棚,正对校门中轴
+for(let i=0;i<3;i++){
+const step=new THREE.Mesh(new THREE.BoxGeometry(7.6-i*0.7,0.18,0.75),
+new THREE.MeshStandardMaterial({color:0x9a8fa8,roughness:.95}));
+step.position.set(0,0.09+i*0.17,-54.75+i*0.55); step.receiveShadow=true; scene.add(step);
+}
+for(const px of [-3.1,3.1]){
+const col=new THREE.Mesh(new THREE.CylinderGeometry(.24,.28,4.6,12),
+new THREE.MeshStandardMaterial({color:0xe8dcc8,roughness:.85}));
+col.position.set(px,2.65,-55.15); col.castShadow=true; scene.add(col);
+}
+const canopy=new THREE.Mesh(new THREE.BoxGeometry(8.2,0.32,2.1),
+new THREE.MeshStandardMaterial({color:0x8a4a4a,roughness:.85}));
+canopy.position.set(0,5.05,-55.45); canopy.castShadow=true; scene.add(canopy);
+// 教学楼牌匾(大门上方)
+const hallSignTex=canvasTex(1536,192,(g,w,h)=>{
+g.fillStyle='#3a2a4e'; g.fillRect(0,0,w,h);
+g.strokeStyle='rgba(255,214,150,.95)'; g.lineWidth=8; g.strokeRect(12,12,w-24,h-24);
+g.fillStyle='#ffeec9'; g.font='bold 104px "PingFang SC","Microsoft YaHei",sans-serif';
+g.textAlign='center'; g.textBaseline='middle'; g.fillText('清华附中学院路学校',w/2,h/2+6);
+});
+const hallSign=new THREE.Mesh(new THREE.PlaneGeometry(11.5,1.44),
+new THREE.MeshBasicMaterial({map:hallSignTex}));
+hallSign.position.set(0,12.9,-55.94); scene.add(hallSign);
+// 校内前庭地面:校门到教学楼石板地+中轴路,不露虚空/草皮断层
+const court=new THREE.Mesh(new THREE.BoxGeometry(34,0.10,9.5),
+new THREE.MeshStandardMaterial({color:0x8f8296,roughness:.97}));
+court.position.set(0,0.02,-52.2); court.receiveShadow=true; scene.add(court);
+const courtPath=new THREE.Mesh(new THREE.BoxGeometry(5.6,0.06,9.5),
+new THREE.MeshStandardMaterial({color:0xb8a8b4,roughness:.95}));
+courtPath.position.set(0,0.10,-52.2); courtPath.receiveShadow=true; scene.add(courtPath);
+window.__teachingHall=true;
+}
+// 保安室真模型:校门右侧成组,正面朝北对街道;伸缩门在模型西端,摆右边正对校门开口,不穿便利店
+{
+const pad=new THREE.Mesh(new THREE.BoxGeometry(5.9,0.15,3.9),
+new THREE.MeshStandardMaterial({color:0xa79cae,roughness:.95}));
+pad.position.set(6.75,0.075,-49.65); pad.receiveShadow=true; scene.add(pad);
+}
 gltfLoader.load('assets/models/guardhouse.glb',gltf=>{
 const m=gltf.scene;
 m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
@@ -1523,14 +1596,14 @@ const box=new THREE.Box3().setFromObject(m);
 const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
 const sc=4.6/Math.max(size.y,0.001);
 m.scale.setScalar(sc);
-m.position.set(-6.9-center.x*sc,0.02-box.min.y*sc,-48.1-center.z*sc);
-scene.add(m); window.__guardhouseReady=true;
+m.position.set(6.75-center.x*sc,0.15-box.min.y*sc,-49.65-center.z*sc); // 中心x=6.75:伸缩门西端x≈4.2对齐右门柱4.6;北面z≈-48.05在街排南端以南,不穿东侧便利店
+scene.add(m); window.__guardhouseReady=true; window.__guardhousePos=[6.75,-49.65];
 },undefined,err=>console.warn('门卫室模型加载失败',err));
 // 绿篱花坛:两侧封口,中间留光幕门洞
 const hedgeMat=new THREE.MeshStandardMaterial({color:0x4e7a45,roughness:1,flatShading:true});
 const hedgeMat2=new THREE.MeshStandardMaterial({color:0x5d8a4c,roughness:1,flatShading:true});
 const planterMat=new THREE.MeshStandardMaterial({color:0x9a8fa8,roughness:.9,flatShading:true});
-for (const sgn of [1]){ // 左侧是门卫室,只留右侧绿篱
+for (const sgn of [-1]){ // 右侧是保安室,只留左侧绿篱
 const planter=new THREE.Mesh(new THREE.BoxGeometry(6.0,0.42,0.95),planterMat);
 planter.position.set(sgn*5.6,0.35,-46.9); planter.castShadow=true; planter.receiveShadow=true; scene.add(planter);
 const hedge=new THREE.Mesh(new THREE.BoxGeometry(5.9,0.85,0.78),sgn<0?hedgeMat:hedgeMat2);
@@ -1543,8 +1616,8 @@ Math.random()<0.3?new THREE.MeshStandardMaterial({color:[0xff9ec4,0xffd166,0xfff
 ball.position.set(bx,1.44+Math.random()*0.12,-46.9+(Math.random()-0.5)*0.55);
 ball.castShadow=true; scene.add(ball); }
 }
-// 右侧普通绿树守门(左侧门卫室,不挡;樱花只在广场)
-for (const sgn of [1]){
+// 左侧普通绿树守门(右侧保安室,不挡;樱花只在广场)
+for (const sgn of [-1]){
 const gt=makeSakura(3.6,true); gt.position.set(sgn*6.0,0.14,-45.9);
 gt.userData={x:sgn*6.0,z:-45.9,shake:0,kind:'green'};
 scene.add(gt);
@@ -1553,7 +1626,7 @@ scene.add(gt);
 {
 const pole=new THREE.Mesh(new THREE.CylinderGeometry(.05,.06,2.7,8),
 new THREE.MeshStandardMaterial({color:0x2e2a3a,roughness:.6,metalness:.5}));
-pole.position.set(7.55,0.14+1.35,-44.9); pole.castShadow=true; scene.add(pole);
+pole.position.set(-7.55,0.14+1.35,-44.9); // 路牌移左侧,不挡右侧保安室 pole.castShadow=true; scene.add(pole);
 const boardDefs=[['樱花广场 ↑','#8a3b5e',2.55],['学院路 · 南','#31556e',2.02]];
 for (const [txt,bg,by] of boardDefs){
 const bt=canvasTex(512,112,(g,w,h)=>{
@@ -1564,7 +1637,7 @@ g.textAlign='center'; g.textBaseline='middle'; g.fillText(txt,w/2,h/2+2);
 });
 const board=new THREE.Mesh(new THREE.PlaneGeometry(1.9,0.42),
 new THREE.MeshBasicMaterial({map:bt,side:THREE.DoubleSide}));
-board.position.set(7.55,by,-44.9); board.rotation.y=0.35; scene.add(board);
+board.position.set(-7.55,by,-44.9); board.rotation.y=-0.35; scene.add(board);
 }
 }
 // 地面光带:光幕脚下一条粉色光线横贯街口(马路段/人行道段分高,防共面)
@@ -1590,7 +1663,7 @@ float flow2=0.5+0.5*sin(x*47.0+uTime*2.6+y*12.0);
 float bands=pow(flow,2.2)*0.75+pow(flow2,3.0)*0.45;
 vec3 col=mix(vec3(0.45,0.30,0.95),vec3(1.0,0.45,0.75),y);
 col=mix(col,vec3(0.35,0.85,1.0),pow(flow2,2.0)*0.45);
-float a=edge*(0.16+bands*0.42)*(0.55+0.45*sin(uTime*0.8+x*6.2831)*0.5+0.225);
+float a=edge*(0.06+bands*0.17)*(0.55+0.45*sin(uTime*0.8+x*6.2831)*0.5+0.225);
 gl_FragColor=vec4(col*(0.75+bands),a);
 }`});
 const curtain=new THREE.Mesh(new THREE.PlaneGeometry(17.5,9.5),southCurtainMat);
@@ -2394,8 +2467,89 @@ document.body.appendChild(interactTip);
 const drinkCan=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.13,14),
 new THREE.MeshStandardMaterial({color:0xe04a5a,roughness:0.35,metalness:0.5}));
 drinkCan.visible=false; drinkCan.castShadow=true; scene.add(drinkCan); let canT=0;
-const STOOL_SPOTS=[[7.65,-5.35],[7.65,-3.85],[6.95,-4.6],[7.65,4.65],[7.65,6.15],[6.95,5.4]];
+const STOOL_SPOTS=[[7.55,-2.05],[7.55,-0.55],[6.85,-1.3],[7.55,1.55],[7.55,3.05],[6.85,2.3]]; // 豆浆铺门口两组凳
 const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆','宠物店':'一包猫条','商店':'一瓶冰可乐'};
+
+/* ---- 送礼可选特定礼物:进店选礼物列表→选人送→好感按喜好加 ---- */
+const SHOP_CATALOG={
+'学院路书店':[['📖','一本新漫画','最新一期,班里都在追',['漫画']],['💻','编程入门书','代码和AI,她看得懂',['编程','书']],['🌸','古风诗集','梅花与晨光的诗',['古风','书','安静']],['🎭','戏剧剧本','排戏用的经典剧本',['戏剧','书']]],
+'文具店':[['🖋️','一支可爱钢笔','写字顺滑,颜值在线',['钢笔']],['🔮','紫水晶挂坠','紫色小水晶,亮晶晶',['紫水晶','紫色']],['🐰','兔子发夹','白兔子造型,软乎乎',['兔子']],['🌺','梅花书签','深红梅花,垂着流苏',['梅花','古风']]],
+'宠物店':[['🐱','一包猫条','小猫们的最爱',['猫']],['🧸','兔子玩偶','抱着睡正好',['兔子','玩偶']],['🐟','小鱼干','喂猫神器',['猫']],['🪮','宠物梳子','给长毛猫梳毛',['猫']]],
+'商店':[['🥤','一瓶冰可乐','冰镇的,气泡十足',['冰饮']],['🍫','一盒巧克力','甜甜的',['甜']],['🎧','一副耳机','挂脖子的那种',['耳机']],['🎩','红色贝雷帽','大一号,导演同款',['贝雷帽','红']],['🌶️','一包辣条','辣得过瘾',['辣']]],
+'常家豆浆铺':[['🥛','一杯冰豆浆','常家招牌,冰镇的',['冰豆浆','冰饮']],['🍵','一杯热豆浆','刚磨的,暖乎乎',['豆浆']],['🫘','豆沙包','甜甜的豆沙馅',['甜','面包']],['🥖','一根油条','酥脆配豆浆',['面包']]],
+'奶茶店':[['🧋','一杯珍珠奶茶','珍珠Q弹,三分糖',['奶茶','甜']],['🍵','一杯抹茶','微苦回甘',['茶','苦']],['🍓','草莓奶昔','粉粉的,甜甜的',['甜']],['🍋','冰柠檬茶','清爽解腻',['茶','冰饮']]],
+'面包房':[['🍞','一个奶油面包','刚出炉的',['面包','甜']],['🍰','草莓蛋糕','小小一块,很精致',['甜']],['☕','咖啡面包','带一点苦味',['苦','咖啡','面包']],['🫘','红豆包','红豆馅满满',['甜','红']]],
+'花店':[['🌼','一束小雏菊','清清爽爽',['花']],['🌺','一枝梅花','深红梅花,带清香',['梅花','花','古风']],['🌻','向日葵','热热闹闹的黄',['花','热闹']],['💜','紫罗兰','紫色小花',['花','紫色']]],
+'便利店':[['🍫','一盒巧克力','甜甜的',['甜']],['🥤','一瓶冰可乐','冰镇的',['冰饮']],['🐰','兔子软糖','兔子形状的软糖',['兔子','甜']],['🌶️','一包辣条','辣得过瘾',['辣']]],
+'面馆':[['🍜','一碗热汤面','热气腾腾',['面']],['🌶️','辣味拌面','红油拌的',['辣','面']],['🍶','甜酒酿','甜甜的,带酒香',['甜']],['🥚','茶叶蛋','茶香入味',['茶']]],
+'眼镜店':[['👓','一副新眼镜框','细框的,很斯文',['眼镜']],['💜','紫色镜框','紫色细框',['紫色','眼镜']],['🐰','兔子眼镜盒','白兔子图案',['兔子']],['🌺','梅花镜布','梅花刺绣',['梅花']]],
+'照相馆':[['📸','一张拍立得','当场出片',['热闹']],['🌸','樱花相框','粉色樱花边',['花','安静']],['🎭','戏剧海报','经典剧目海报',['戏剧']],['🐰','兔子相册','兔子封面的相册',['兔子']]],
+};
+const GIFT_PREFS={ // 喜好:超喜欢+6/喜欢+4/普通+2/不合口味+1
+znyx:{love:['兔子','编程','耳机','紫水晶'],like:['紫色','安静','漫画','钢笔','书'],dislike:['辣','热闹']},
+cyjg:{love:['冰豆浆','甜','戏剧'],like:['冰饮','奶茶','面包','豆浆'],dislike:['苦','咖啡']},
+ljy:{love:['漫画','奶茶','热闹'],like:['甜','钢笔','花','眼镜'],dislike:['苦']},
+ctrx:{love:['戏剧','贝雷帽','玩偶','红'],like:['甜','漫画','花'],dislike:['苦','辣']},
+zjm:{love:['梅花','茶','古风','花'],like:['安静','书','甜'],dislike:['辣','热闹']},
+};
+function giftScore(id,g){
+const pref=GIFT_PREFS[id]||{love:[],like:[],dislike:[]}, tags=(g&&g.tags)||[];
+if (tags.some(t=>pref.love.includes(t))) return {aff:6,level:'love',react:'眼睛一下子亮了,这是她超喜欢的!'};
+if (tags.some(t=>pref.like.includes(t))) return {aff:4,level:'like',react:'看起来很喜欢,笑得很开心'};
+if (tags.some(t=>pref.dislike.includes(t))) return {aff:1,level:'dislike',react:'礼貌地收下了,好像不太合口味…'};
+return {aff:2,level:'normal',react:'开心地收下了'};
+}
+const giftPanel=document.createElement('div');
+giftPanel.style.cssText='position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(16,10,28,.55)';
+document.body.appendChild(giftPanel);
+function closeGiftPanel(){ giftPanel.style.display='none'; giftPanel.innerHTML=''; }
+function giftCard(title,sub,rows){
+giftPanel.innerHTML='';
+const card=document.createElement('div');
+card.style.cssText='width:min(440px,92vw);max-height:86vh;overflow:auto;background:rgba(30,20,48,.96);border:1px solid rgba(255,190,90,.55);border-radius:18px;padding:18px;color:#ffe9c4;box-shadow:0 18px 50px rgba(0,0,0,.5)';
+const h=document.createElement('div'); h.style.cssText='font-size:19px;font-weight:700;margin-bottom:4px'; h.textContent=title; card.appendChild(h);
+const s2=document.createElement('div'); s2.style.cssText='font-size:13px;opacity:.75;margin-bottom:12px'; s2.textContent=sub; card.appendChild(s2);
+for (const r of rows){
+const b=document.createElement('button');
+b.style.cssText='display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:7px 0;padding:8px 14px;border-radius:12px;border:1px solid rgba(255,214,150,.35);background:rgba(255,240,220,.07);color:#ffe9c4;cursor:pointer;font-size:15px';
+b.innerHTML=`<span style="font-size:21px">${r.icon}</span><span style="flex:1"><b>${r.name}</b>${r.desc?`<br><small style="opacity:.7">${r.desc}</small>`:''}</span>${r.right?`<span style="opacity:.85;font-size:13px">${r.right}</span>`:''}`;
+b.onclick=r.onClick; card.appendChild(b);
+}
+const cancel=document.createElement('button');
+cancel.style.cssText='width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(255,214,150,.3);background:transparent;color:#ffe9c4;cursor:pointer;font-size:14px';
+cancel.textContent='先不买了'; cancel.onclick=()=>{ playSfx('click',0.7); closeGiftPanel(); };
+card.appendChild(cancel);
+giftPanel.appendChild(card); giftPanel.style.display='flex';
+}
+function deliverGift(id,g){
+const ch=CHARACTERS.find(c=>c.id===id); if(!ch||!g) return null;
+const sc=giftScore(id,g);
+addAff(id,sc.aff); setExpr(id,sc.level==='dislike'?'shy':'hap');
+const o=charObjs[id];
+if (o&&o.bubble){ o.bubble.textContent=sc.level==='love'?'💖':(sc.level==='dislike'?'💦':'❤️');
+o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on');
+o.bubbleUntil=performance.now()+3200; o.bubbleExpr='hap'; }
+pushLog(profile.name,'（送给'+ch.name+g.item+'）');
+histories[id].push({role:'user',content:`（玩家刚刚送了你${g.item}。${sc.react}。下次说话时自然地提一下这份礼物）`});
+sfxChime();
+toast(`🎁 送给${ch.name}${g.item}，${sc.react} 好感+${sc.aff}`);
+return sc;
+}
+function openShop(shopName){
+unlockPointer();
+const items=SHOP_CATALOG[shopName]||[[ '🎁',SHOP_ITEMS[shopName]||'一份小礼物','',[] ]];
+giftCard('🎁 '+shopName,'选一件礼物买下,再选送给谁',items.map(([icon,name,desc,tags])=>({icon,name,desc,onClick:()=>{
+playSfx('click',0.9);
+const g={item:name,shop:shopName,tags};
+giftCard('💝 送给谁?','买下了'+name+'，选一个人送出去(好感按她的喜好加)',
+[...CHARACTERS.map(ch=>({icon:'💗',name:ch.name,desc:'当前好感 '+aff[ch.id],right:'送给她',onClick:()=>{
+closeGiftPanel(); deliverGift(ch.id,g); }})),
+{icon:'🎒',name:'先收着',desc:'对话时点「送礼物」再送',right:'',onClick:()=>{
+gift=g; localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); closeGiftPanel();
+toast('🎁 买了'+name+'先收着，对话时点「送礼物」送给她'); }}]);
+}})));
+}
+window.__giftSystem={catalog:SHOP_CATALOG,prefs:GIFT_PREFS,score:giftScore,openShop,deliver:deliverGift};
 function nearestInteract(){
 if (!started||talkingTo) return null;
 if (riding) return {kind:'bikeOff',d:0,label:'E 下车🚲 · B 按铃铛🔔'};
@@ -2414,14 +2568,14 @@ for (const [x,z] of STOOL_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z
 if (d<1.5) cands.push({kind:'sit',x,z,d:d+0.4,label:sitting?'E 站起来':'E 坐在豆浆凳子上'}); }
 for (const [x,z,sx,sz] of BENCH_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
 if (d<1.9) cands.push({kind:'sit',x:sx!==undefined?sx:x+0.25,z:sz!==undefined?sz:z,bench:true,d:d+0.4,label:sitting?'E 站起来':'E 坐在长椅上'}); }
-const dStudy=Math.hypot(player.pos.x-7.85,player.pos.z-30);
+const dStudy=Math.hypot(player.pos.x+7.85,player.pos.z+36); // 学习角在书店门口(-7.85,-36)
 if (dStudy<2.2) cands.push({kind:'study',d:dStudy+0.3,label:'E 翻翻学习角的书📚'});
 for (const g of treeGroups){ const d=Math.hypot(player.pos.x-g.userData.x,player.pos.z-g.userData.z);
 if (d<Math.max(1.9,(g.userData.r||0)+1.3)) cands.push({kind:'tree',g,d:d+0.6,label:g.userData.kind==='sakura'?'E 摇一摇大樱花🌸':'E 摇一摇树🌳'}); }
 for (const l of lampSpots){ const d=Math.hypot(player.pos.x-l.x,player.pos.z-l.z);
 if (d<1.7) cands.push({kind:'lamp',l,d:d+0.8,label:l.on?'E 关掉这盏路灯':'E 打开这盏路灯'}); }
 for (const sp of shopSpots){ const d=Math.hypot(player.pos.x-sp.x,player.pos.z-sp.z);
-if (d<2.3&&SHOP_ITEMS[sp.name]) cands.push({kind:'shop',sp,d:d+0.5,label:`E 进${sp.name}买${SHOP_ITEMS[sp.name]}（送礼）`}); }
+if (d<2.3&&SHOP_ITEMS[sp.name]) cands.push({kind:'shop',sp,d:d+0.5,label:`E 进${sp.name}选礼物🎁`}); }
 cands.sort((a,b)=>a.d-b.d); return cands[0]||null;
 }
 let lastTipLabel=null;
@@ -2500,9 +2654,7 @@ bike.pos=[player.pos.x+Math.cos(player.yaw)*0.9,player.pos.z-Math.sin(player.yaw
 bike.group.position.set(bike.pos[0],groundY(bike.pos[0],bike.pos[1]),bike.pos[1]);
 bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 playSfx('land',0.5,0.9); toast('🚲 下车了，自行车停在这儿'); }
-else if (it.kind==='shop'){ gift={item:SHOP_ITEMS[it.sp.name],shop:it.sp.name};
-localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); sfxChime();
-toast(`🎁 在${it.sp.name}买了${gift.item}，对话时点「送礼物」送给她`); }
+else if (it.kind==='shop'){ openShop(it.sp.name); } // 进店选礼物列表→选人送,好感按喜好
 updateInteractTip(); // 立刻刷新提示/手机按钮字(上车变下车/铃铛),不等下一帧
 }
 function updateInteractAnims(dt){
@@ -2872,11 +3024,10 @@ document.getElementById('btnFeed').onclick=feedSausage;
 document.getElementById('btnGift').onclick=()=>{
 if (!talkingTo||busy) return;
 if (!gift){ toast(IS_TOUCH?'🎁 还没买礼物，去书店/奶茶店门口点互动键买':'🎁 还没买礼物，去书店/奶茶店门口按 E 买'); return; }
-const id=talkingTo,ch=CHARACTERS.find(c=>c.id===id),item=gift.item;
+const id=talkingTo,ch=CHARACTERS.find(c=>c.id===id),g=gift,item=g.item;
 gift=null; localStorage.removeItem('xyl3d_gift');
-setExpr(id,'hap'); addAff(id,3); pushLog(profile.name,'（送给'+ch.name+item+'）');
-toast('🎁 送出'+item+'，好感+3');
-askAI(id,'（玩家刚刚送了你'+item+'。开心地收下，自然地回应这份礼物）');
+const sc=deliverGift(id,g); // 好感按喜好:超喜欢+6/喜欢+4/普通+2/不合口味+1
+askAI(id,'（玩家刚刚送了你'+item+'。'+(sc?sc.react:'开心地收下')+'。自然地回应这份礼物）');
 };
 
 let lineSeq=0, waitingVoice=false, currentPresent=null;
