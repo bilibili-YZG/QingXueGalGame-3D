@@ -317,7 +317,7 @@ const trunkMat = new THREE.MeshStandardMaterial({color:0x4a3828, roughness:1});
 const leafMats = [0x4e6e4a,0x5d7a4c,0x6e7a45,0x7a6a45].map(c=>
 new THREE.MeshStandardMaterial({color:c, roughness:1, flatShading:true}));
 // 树位写死在两盏路灯正中间（路灯:左 z=-36..36/12,右错6），与路灯/豆浆铺桌椅/售货机全错开，防穿模
-const TREE_SPOTS={ '-1':[-30,-18,-6,6,18,30], '1':[-24,-12,12,24] }; // 右侧 z=0 是豆浆铺门口不种
+const TREE_SPOTS={ '-1':[-30,-18,-6,18,30], '1':[-24,12,24] }; // 左6、右-12 换真樱花树模型(面数大只放2棵,见道具区),右侧 z=0 豆浆铺门口不种
 for (const s of [-1,1]) for (const z of TREE_SPOTS[String(s)]){
 const g=new THREE.Group();
 const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.17,3.0,7),trunkMat);
@@ -854,7 +854,7 @@ applyCharMode(); applyFaceTex(o);
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[6.65,-3.8],[6.65,2.7],[6.85,-8.5],[-6.8,-15]]; // 溜达选点避让
+const PROP_OBSTACLES=[[6.65,-3.8],[6.65,2.7],[6.85,-8.5],[-6.8,-15],[-6.55,9],[-6.55,-21],[6.85,15.5],[-6.4,6],[6.4,-12]]; // 溜达选点避让(含长椅/学习角/樱花树)
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
@@ -924,6 +924,34 @@ vendingGlow.scale.set(2.2,2.6,1); vendingGlow.position.set(6.35,1.15,-8.5); scen
 const vendingLight=new THREE.PointLight(0xbfe3ff,0,7,1.6);
 vendingLight.position.set(6.1,1.2,-8.5); scene.add(vendingLight);
 window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
+// 真模型三件(Drive:樱花树/长椅/学习角,已压缩):位置全在路灯与低模树正中间错开,防穿模
+// 樱花树:高3.2m,宽沿街向(ry=PI/2),树冠不进店面;登记进 treeGroups,E摇树落樱花同低模树
+const SAKURA_SPOTS=[[-6.4,6],[6.4,-12]];
+gltfLoader.load('assets/models/sakura.glb',gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=false; n.receiveShadow=true; } }); // 树冠面数大,投影靠接触影,免拖帧率
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=3.2/Math.max(size.y,0.001);
+for (const [x,z] of SAKURA_SPOTS){
+const g=new THREE.Group(); g.position.set(x,0.14,z); g.userData={x,z,shake:0};
+const m=proto.clone(true); m.scale.setScalar(sc);
+m.position.set(-center.x*sc,-box.min.y*sc,-center.z*sc); m.rotation.y=Math.PI/2;
+g.add(m);
+const blob=new THREE.Mesh(new THREE.CircleGeometry(0.85,24),
+new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
+blob.rotation.x=-Math.PI/2; blob.position.y=0.015; g.add(blob);
+scene.add(g); treeGroups.push(g);
+}
+window.__sakuraReady=true;
+},undefined,err=>console.warn('樱花树模型加载失败',err));
+// 长椅:左侧人行道两张,靠店面朝马路(ry=PI/2 椅长沿街),可坐
+const BENCH_SPOTS=[[-6.55,9],[-6.55,-21]];
+loadProp('assets/models/bench.glb',0.9,BENCH_SPOTS.map(([x,z])=>[x,z,Math.PI/2]));
+// 学习角(书架):右侧贴店面,朝马路,E翻书
+loadProp('assets/models/study-corner.glb',1.9,[[6.85,15.5,-Math.PI/2]]);
+
+
 
 
 /* ================= 自行车：靠墙停放，E 骑行加速 + B 铃铛 ================= */
@@ -1360,6 +1388,10 @@ const dVend=Math.hypot(player.pos.x-6.85,player.pos.z+8.5);
 if (dVend<2.4) cands.push({kind:'vending',d:dVend,label:'E 售货机买饮料🥤'});
 for (const [x,z] of STOOL_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
 if (d<1.5) cands.push({kind:'sit',x,z,d:d+0.4,label:sitting?'E 站起来':'E 坐在豆浆凳子上'}); }
+for (const [x,z] of BENCH_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
+if (d<1.9) cands.push({kind:'sit',x:x+0.25,z,bench:true,d:d+0.4,label:sitting?'E 站起来':'E 坐在长椅上'}); }
+const dStudy=Math.hypot(player.pos.x-6.85,player.pos.z-15.5);
+if (dStudy<2.2) cands.push({kind:'study',d:dStudy+0.3,label:'E 翻翻学习角的书📚'});
 for (const g of treeGroups){ const d=Math.hypot(player.pos.x-g.userData.x,player.pos.z-g.userData.z);
 if (d<1.9) cands.push({kind:'tree',g,d:d+0.6,label:'E 摇一摇树🌸'}); }
 for (const l of lampSpots){ const d=Math.hypot(player.pos.x-l.x,player.pos.z-l.z);
@@ -1372,7 +1404,7 @@ let lastTipLabel=null;
 // 手机互动键(=E)/香肠键(=F,骑车时变铃铛=B):靠近可互动物时高亮+按钮字随目标变,点按触发
 const btnInteract=document.getElementById('btnInteract'), btnFeedCat=document.getElementById('btnFeedCat');
 const INTERACT_BTN_LABEL={char:'💬<br>说话',cat:'🐱<br>摸猫',vending:'🥤<br>买饮料',sit:'🪑<br>坐下',
-tree:'🌸<br>摇树',lamp:'💡<br>路灯',shop:'🎁<br>进店',bike:'🚲<br>上车',bikeOff:'🚲<br>下车'};
+tree:'🌸<br>摇树',lamp:'💡<br>路灯',shop:'🎁<br>进店',bike:'🚲<br>上车',bikeOff:'🚲<br>下车',study:'📚<br>翻书'};
 let lastBtnState='';
 function updateTouchBtns(it){
 const feedReady=riding||!!nearestCat(2.6);
@@ -1418,7 +1450,9 @@ drinkCan.position.set(6.45,0.85,-8.5); setTimeout(()=>playSfx('land',0.7,0.8),50
 toast('🥤 售货机哐当一声，掉出一罐饮料，你咕咚喝了'); }
 else if (it.kind==='sit'){ if (sitting){ sitting=null; toast('你站了起来'); }
 else { sitting={x:it.x,z:it.z}; player.pos.x=it.x; player.pos.z=it.z;
-toast('🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); } }
+toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); } }
+else if (it.kind==='study'){ playSfx('dialog',0.8);
+toast('📚 学习角摆着漫画和习题集，你随手翻了几页'); }
 else if (it.kind==='tree'){ it.g.userData.shake=1.2; playSfx('land',0.25,1.6);
 const a=sakuraPts.geometry.attributes.position; // 摇落一蓬樱花
 for(let i=0;i<70;i++){ a.setXYZ(i,it.g.userData.x+(Math.random()-.5)*1.8,2.6+Math.random()*1.2,it.g.userData.z+(Math.random()-.5)*1.8); }
