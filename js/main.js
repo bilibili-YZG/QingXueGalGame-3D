@@ -359,7 +359,7 @@ gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128
 });
 const steamSprites=[];
 {
-const spots=[[6.65,1.02,-5.4],[6.65,1.02,2.7],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
+const spots=[[6.65,1.02,-3.8],[6.65,1.02,2.7],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
 for (let i=0;i<42;i++){
 const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0,depthWrite:false}));
 const base=spots[i%spots.length];
@@ -854,7 +854,7 @@ applyCharMode(); applyFaceTex(o);
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[6.65,-5.4],[6.65,2.7],[6.85,-8.5],[-6.8,-15]]; // 溜达选点避让
+const PROP_OBSTACLES=[[6.65,-3.8],[6.65,2.7],[6.85,-8.5],[-6.8,-15]]; // 溜达选点避让
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
@@ -895,11 +895,12 @@ window.__propsReady=(window.__propsReady||0)+1;
 }
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
 // 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
-loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-5.4,0.3],[6.65,2.7,-0.2]]);
+// 第一组 z=-3.8:避开右侧路灯 z=-6(旧 z=-5.4 桌贴杆、凳 z=-6.15 灯杆直接插进凳子)
+loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-3.8,0.3],[6.65,2.7,-0.2]]);
 loadProp('assets/models/stool.glb',0.45,[
-[6.65,-6.15,0],[6.65,-4.65,2.8],[5.95,-5.4,1.2],
+[6.65,-4.55,0],[6.65,-3.05,2.8],[5.95,-3.8,1.2],
 [6.65,1.95,0.5],[6.65,3.45,3.1],[5.95,2.7,-1.0]]);
-for (const tz of [-5.4,2.7]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
+for (const tz of [-3.8,2.7]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
 const bowl=new THREE.Group();
 const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.05,0.055,20,1,true),
 new THREE.MeshStandardMaterial({color:0xf6f2ea,roughness:0.35,side:THREE.DoubleSide}));
@@ -1296,6 +1297,10 @@ const d=document.getElementById('dialog');
 d.classList.remove('pos-top','pos-mid','pos-bottom'); d.classList.add('pos-'+pos);
 document.body.classList.remove('dlgpos-top','dlgpos-mid','dlgpos-bottom');
 document.body.classList.add('dlgpos-'+pos);
+// 对话中改位置:俯仰跟着重新取景,全身避开新位置的框
+if (typeof talkingTo!=='undefined' && talkingTo && typeof frameDialog==='function'){
+const ch=CHARACTERS.find(c=>c.id===talkingTo); if (ch) frameDialog(ch,true);
+}
 }
 applyDlgPos();
 function nearestChar(maxDist){
@@ -1337,7 +1342,7 @@ document.body.appendChild(interactTip);
 const drinkCan=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.13,14),
 new THREE.MeshStandardMaterial({color:0xe04a5a,roughness:0.35,metalness:0.5}));
 drinkCan.visible=false; drinkCan.castShadow=true; scene.add(drinkCan); let canT=0;
-const STOOL_SPOTS=[[6.65,-6.15],[6.65,-4.65],[5.95,-5.4],[6.65,1.95],[6.65,3.45],[5.95,2.7]];
+const STOOL_SPOTS=[[6.65,-4.55],[6.65,-3.05],[5.95,-3.8],[6.65,1.95],[6.65,3.45],[5.95,2.7]];
 const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆'};
 function nearestInteract(){
 if (!started||talkingTo) return null;
@@ -1467,6 +1472,19 @@ if (keys.KeyD||keys.ArrowRight) s+=1;
 f += -joyVec.y; s += joyVec.x;
 const len=Math.hypot(f,s); if(len>1){f/=len;s/=len;}
 const moving = Math.abs(f)+Math.abs(s)>0.05;
+// 对话取景动画(拉远平视):玩家自己走动就取消,不抢控制
+if (typeof dlgFrameAnim!=='undefined' && dlgFrameAnim){
+if (moving || !talkingTo) dlgFrameAnim=null;
+else{
+const k=Math.min(1,(performance.now()-dlgFrameAnim.t0)/dlgFrameAnim.dur);
+const e=1-Math.pow(1-k,3);
+player.pos.x=dlgFrameAnim.fromX+(dlgFrameAnim.toX-dlgFrameAnim.fromX)*e;
+player.pos.z=dlgFrameAnim.fromZ+(dlgFrameAnim.toZ-dlgFrameAnim.fromZ)*e;
+player.yaw=dlgFrameAnim.fromYaw+(dlgFrameAnim.toYaw-dlgFrameAnim.fromYaw)*e;
+player.pitch=dlgFrameAnim.fromPitch+(dlgFrameAnim.toPitch-dlgFrameAnim.fromPitch)*e;
+if (k>=1) dlgFrameAnim=null;
+}
+}
 // 蹲下(潜行)：C 切换为主推 / Ctrl 按住兼容(Ctrl+W拦不住,说明里已提示) / 手机按钮切换
 const crouching = crouchToggle || keys.ControlLeft || keys.ControlRight;
 crouchAmt += ((crouching?1:0)-crouchAmt)*Math.min(1,dt*10);
@@ -1698,6 +1716,29 @@ dlgText=document.getElementById('dlgText'), dlgNext=document.getElementById('dlg
 optsBox=document.getElementById('options'), dlgInput=document.getElementById('dlgInput');
 let lineQueue=[], currentOptions=null, typing=false, typeTimer=null, fullLine='';
 
+// 对话取景:平滑拉远到全身入镜的距离,平视看脸(不再仰头偏上)。
+// 距离按身高缩放(四人身高差看得出来),俯仰按对话框位置微调让全身避开框:
+// 框在上方略抬头把人让到框下半屏,框在下方低头把人让到框上半屏,中间近乎平视。
+let dlgFrameAnim=null;
+function frameDialog(ch, pitchOnly){
+let dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
+let d=Math.hypot(dx,dz);
+if (d<0.01){ dx=-Math.sign(ch.pos[0])||1; dz=0; d=1; }
+dx/=d; dz/=d;
+const dist=1.95*(ch.height||1.6)+0.35; // 陈天睿≈3.04m … 李佳瑜≈3.67m
+let tx=ch.pos[0]+dx*dist, tz=ch.pos[1]+dz*dist;
+// 拉远别撞墙/出街:横向超界就改从马路侧看她
+if (tx>6.3||tx<-6.3){ tx=ch.pos[0]-Math.sign(ch.pos[0])*dist*0.82; tz=ch.pos[1]+(dz>=0?1:-1)*dist*0.57; }
+tx=THREE.MathUtils.clamp(tx,-6.4,6.4); tz=THREE.MathUtils.clamp(tz,-35,35);
+const pitch=prefs.dlgPos==='bottom'? -0.34 : prefs.dlgPos==='mid'? -0.05 : 0.09;
+const yaw=Math.atan2(-(ch.pos[0]-tx),-(ch.pos[1]-tz));
+let dyaw=yaw-player.yaw; dyaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw));
+dlgFrameAnim={t0:performance.now(),dur:650,
+fromX:player.pos.x,fromZ:player.pos.z,fromYaw:player.yaw,fromPitch:player.pitch,
+toX:pitchOnly?player.pos.x:tx,toZ:pitchOnly?player.pos.z:tz,
+toYaw:player.yaw+dyaw,toPitch:pitch};
+}
+
 function openDialog(id){
 unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
@@ -1706,10 +1747,8 @@ document.body.classList.add('talking'); // 收起手机动作按钮组,别挡对
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
 preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr); applyFaceTex(charObjs[id]);
-// 面向她
-player.yaw = Math.atan2(-(ch.pos[0]-player.pos.x), -(ch.pos[1]-player.pos.z));
-// 视角让开对话框:框在上方就抬头把她的脸让到框下方,框在下方就低头把脸让到框上方
-player.pitch = prefs.dlgPos==='bottom'? -0.16 : prefs.dlgPos==='mid'? -0.03 : 0.20;
+// 拉远平视取景:全身入镜+脸看得清
+frameDialog(ch);
 const first = histories[id].length===0;
 askAI(id, first
 ? `（这是玩家第一次走近你。当前好感度 ${aff[id]}/100。主动打个招呼、自我介绍一下，开启一个话题）`
@@ -1804,6 +1843,22 @@ if (lineQueue.length){ showLine(lineQueue.shift()); return;}
 if (currentOptions){ showOptions(currentOptions); currentOptions=null; dlgNext.textContent='';}
 }
 document.getElementById('dlgBox').onclick=advance;
+// 下一句按钮（右下拇指区）：对话框默认在上方时够不到框，点它推进台词。
+// 选项已弹出/AI 思考中/语音生成中/没在对话时藏起，防误触选项；打字中点=补全本句，同点对话框。
+const btnDlgNext=document.getElementById('btnDlgNext');
+function syncDlgNextBtn(){
+const show=!!talkingTo && !busy && !waitingVoice && dlg.style.display==='block'
+&& optsBox.style.display!=='flex'
+&& (typing || lineQueue.length>0 || !!currentOptions);
+btnDlgNext.classList.toggle('on',show);
+btnDlgNext.classList.toggle('ready',show && !typing);
+}
+setInterval(syncDlgNextBtn,150);
+btnDlgNext.addEventListener('pointerdown',e=>{
+e.preventDefault(); e.stopPropagation();
+if (!talkingTo || busy || waitingVoice || optsBox.style.display==='flex') return;
+advance(); syncDlgNextBtn();
+});
 
 async function playTurn(id, turn){
 // turn: {lines:[{who,text,expr}], options:[str|{text,...}], affection:{id:delta}}
@@ -1833,6 +1888,10 @@ else if (currentOptions){ showOptions(currentOptions); currentOptions=null;}
 }
 function showOptions(options){
 optsBox.innerHTML=''; optsBox.style.display='flex';
+// 刚点完「下一句」/对话框的手指别顺势误触选项：弹出后短暂不接点击
+optsBox.style.pointerEvents='none';
+setTimeout(()=>{ optsBox.style.pointerEvents=''; },400);
+syncDlgNextBtn();
 for (const opt of options){
 const b=document.createElement('button'); b.className='optBtn';
 b.textContent = opt;
@@ -2852,7 +2911,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize',syncViewport
 syncViewport();
 
 // 调试/测试钩子
-window.__game={player, aff, prefs, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
+window.__game={player, camera, frameDialog, aff, prefs, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt, cat, doupi, cats, petCat, feedCat, nearestCat, doInteract, nearestInteract, get catAff(){return cat.aff;}, get doupiAff(){return doupi.aff;}, get sitting(){return sitting;}, get gift(){return gift;}, shopSpots, treeGroups, lampSpots,
