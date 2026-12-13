@@ -328,7 +328,9 @@ leafMats[(Math.random()*leafMats.length)|0]);
 blob.position.set((Math.random()-.5)*.7, 2.55+Math.random()*.55, (Math.random()-.5)*.7); // 冠底压到树干上段并互相重叠
 blob.castShadow=true; g.add(blob);
 }
-g.position.set(s*7.7,0.14,z); g.userData={x:s*7.7,z,shake:0};
+// 树干挪到人行道中段 x=±6.55(原±7.7贴墙):树冠团半径≤1.08+横向偏移≤0.35,最远伸到7.98,
+ // 距建筑外缘8.4还有0.42m,摇树晃动(顶端横移≤0.13)也不穿墙;路侧冠缘≥5.12不压马路
+g.position.set(s*6.55,0.14,z); g.userData={x:s*6.55,z,shake:0};
 scene.add(g); treeGroups.push(g);
 }
 }
@@ -373,7 +375,8 @@ const sakuraSpeed=new Float32Array(360).map(()=>0.35+Math.random()*0.5);
 const sakuraPts=(()=>{
 const count=360,pos=new Float32Array(count*3);
 for (let i=0;i<count;i++){ const side=Math.random()<0.5?-1:1;
-pos[i*3]=side*(4+Math.random()*5); pos[i*3+1]=Math.random()*7; pos[i*3+2]=(Math.random()-.5)*100; }
+// 花瓣只在人行道上方飘(4.8~7.0),不飘进建筑(墙面8.4)
+pos[i*3]=side*(4.8+Math.random()*2.2); pos[i*3+1]=Math.random()*7; pos[i*3+2]=(Math.random()-.5)*100; }
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 const pts=new THREE.Points(geo,new THREE.PointsMaterial({size:0.16,map:steamTex,color:0xff9ec4,transparent:true,opacity:0.9,depthWrite:false}));
@@ -854,7 +857,8 @@ applyCharMode(); applyFaceTex(o);
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[7.65,-4.6],[7.65,5.4],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[7.85,30],[-7.4,15],[7.4,-21]]; // 溜达选点避让(扩街后分段:桌椅/售货机/自行车/长椅/学习角/樱花树)
+const PROP_OBSTACLES=[[7.65,-4.6],[7.65,5.4],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[7.85,30],[-7.15,15],[7.15,-21],
+[-6.55,-36],[-6.55,-12],[-6.55,0],[-6.55,36],[6.55,-30],[6.55,-18],[6.55,18]]; // 溜达选点避让(桌椅/售货机/自行车/长椅/学习角/樱花树/低模行道树,树干挪进人行道后防人物穿干)
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
@@ -926,7 +930,7 @@ vendingLight.position.set(7.1,1.2,-16); scene.add(vendingLight);
 window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 // 真模型三件(Drive:樱花树/长椅/学习角,已压缩):位置全在路灯与低模树正中间错开,防穿模
 // 樱花树:高3.2m,宽沿街向(ry=PI/2),树冠不进店面;登记进 treeGroups,E摇树落樱花同低模树
-const SAKURA_SPOTS=[[-7.4,15],[7.4,-21]];
+const SAKURA_SPOTS=[[-7.15,15],[7.15,-21]]; // 模型冠幅横向半宽≈0.75,最远7.90,距墙面8.4净距0.50m(摇晃后≥0.38)
 gltfLoader.load('assets/models/sakura.glb',gltf=>{
 const proto=gltf.scene;
 proto.traverse(n=>{ if(n.isMesh){ n.castShadow=false; n.receiveShadow=true; } }); // 树冠面数大,投影靠接触影,免拖帧率
