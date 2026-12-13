@@ -3028,7 +3028,7 @@ requestAnimationFrame(()=>{ hitVignette.style.transition='opacity .45s'; hitVign
 const pointerLocked=()=>document.pointerLockElement===renderer.domElement;
 // 手机开枪按钮:装备手枪时右下动作区上方出现,点它开枪(拖屏转视角不误触);准心装备枪就显示,不再只限鼠标锁定
 const btnFire=document.createElement('button');
-btnFire.style.cssText='position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(248px + env(safe-area-inset-bottom));z-index:26;width:66px;height:66px;border-radius:50%;border:2px solid rgba(255,150,120,.8);background:rgba(120,24,32,.72);color:#ffe9e4;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(5px);touch-action:none;-webkit-user-select:none;user-select:none;display:none';
+btnFire.style.cssText='position:fixed;right:calc(166px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));z-index:26;width:74px;height:74px;border-radius:50%;border:2px solid rgba(255,150,120,.8);background:rgba(120,24,32,.72);color:#ffe9e4;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(5px);touch-action:none;-webkit-user-select:none;user-select:none;display:none';
 document.body.appendChild(btnFire);
 btnFire.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation();
 if (started&&!talkingTo&&equipped==='gun'&&hasGun()) shootGun(); });
@@ -4928,7 +4928,10 @@ document.getElementById('profileBody').innerHTML=
 CHARACTERS.map(ch=>`<div><span style="color:${ch.color}">●</span> ${ch.name}　${aff[ch.id]} / 100</div>`).join('');
 document.getElementById('profileMask').style.display='flex';
 };
-document.getElementById('btnCloseProfile').onclick=()=>document.getElementById('profileMask').style.display='none';
+const closeProfile=()=>document.getElementById('profileMask').style.display='none';
+document.getElementById('btnCloseProfile').onclick=closeProfile;
+document.getElementById('btnCloseProfileX').onclick=closeProfile;
+document.getElementById('profileMask').addEventListener('pointerdown',e=>{ if(e.target.id==='profileMask') closeProfile(); });
 // 手机动作按钮
 const bindHold=(id,on,off)=>{
 const el=document.getElementById(id);

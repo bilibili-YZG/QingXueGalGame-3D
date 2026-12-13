@@ -74,14 +74,16 @@
   @media (pointer:fine){ #actBtns{display:none!important} }
   /* 通用面板（剧情记录/主角面板） */
   .panelMask{position:fixed;inset:0;z-index:58;display:none;align-items:center;justify-content:center;background:rgba(8,4,20,.7)}
-  .panelBox{background:#221640;border:1px solid rgba(200,170,255,.45);border-radius:16px;padding:24px 26px;width:min(560px,94vw);max-height:86dvh;display:flex;flex-direction:column}
+  .panelBox{position:relative;background:#221640;border:1px solid rgba(200,170,255,.45);border-radius:16px;padding:18px 22px;width:min(480px,92vw);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;box-sizing:border-box}
+  .panelBox .panelX{position:absolute;top:10px;right:12px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(200,170,255,.5);background:rgba(255,255,255,.08);color:#fff;font-size:16px;cursor:pointer;z-index:2}
   .panelBox h3{letter-spacing:3px;margin-bottom:14px}
   .panelBox .closeBtn{margin-top:16px;border:none;border-radius:9px;padding:11px;font-size:15px;cursor:pointer;color:#fff;background:linear-gradient(90deg,#7b4fd0,#a06be0)}
   #logList{overflow-y:auto;line-height:1.75;font-size:14.5px;padding-right:6px}
   #logList .who{font-weight:700;margin-right:8px}
   #logList .me{color:#ffd9a0}
   #logList .empty{color:rgba(255,255,255,.55);text-align:center;padding:26px 0}
-  #profileBody{line-height:2;font-size:15px}
+  #profileBody{line-height:1.75;font-size:14.5px;overflow-y:auto;min-height:0;padding-right:4px}
+  @media (max-height:500px) and (orientation:landscape){ .panelBox{padding:12px 18px} .panelBox h3{margin-bottom:8px;font-size:17px} .panelBox .closeBtn{margin-top:10px;padding:8px} #profileBody{line-height:1.55;font-size:13.5px} }
   #settingsBox select{width:100%;background:#2c1c52;border:1px solid rgba(200,170,255,.4);border-radius:8px;color:#fff;padding:10px 12px;font-size:14px;outline:none}
   #settingsBox input[type=range]{padding:0;accent-color:#a06be0}
   #settingsBox .secTitle{margin-top:20px;padding-top:16px;border-top:1px solid rgba(200,170,255,.25);font-size:14px;letter-spacing:2px;color:#e8dcff;font-weight:700}
@@ -348,6 +350,7 @@
 
 <div class="panelMask" id="profileMask">
   <div class="panelBox">
+    <button class="panelX" id="btnCloseProfileX" aria-label="关闭">✕</button>
     <h3>🧑 主角面板</h3>
     <div id="profileBody"></div>
     <button class="closeBtn" id="btnCloseProfile">关闭</button>
@@ -564,6 +567,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261213z9"></script>
+<script type="module" src="js/main.js?v=20261214a"></script>
 </body>
 </html>
