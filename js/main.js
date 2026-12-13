@@ -424,11 +424,12 @@ let started = false, talkingTo = null, busy = false;
 /* ================= 场景 ================= */
 const renderer = new THREE.WebGLRenderer({antialias:true});
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches;
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.6:2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.4:1.75)); // GPT性能:像素量-23%
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.getElementById('scene').appendChild(renderer.domElement);
+Object.defineProperty(window,'__perf',{configurable:true,get(){const r=renderer.info.render,m=renderer.info.memory;return{calls:r.calls,triangles:r.triangles,geometries:m.geometries,textures:m.textures,programs:renderer.info.programs?.length,dpr:renderer.getPixelRatio()};}});
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xa8749c, 50, 140);
@@ -766,8 +767,17 @@ const TREE_SPOTS={ '-1':[-33,-21,-9,3,15,27], '1':[-33,-21,-9,3,15,27] }; // 真
 // 夜晚路灯真光源（沿街 4 盏点光源，够照亮路面又不拖性能）
 for (const [lx,ly,lz] of [[-6.5,4.42,-30],[6.5,4.42,-12],[-6.5,4.42,6],[6.5,4.42,30],[-6.8,3.1,47.2],[6.8,3.1,60.8]]){
 const pl=new THREE.PointLight(0xffb36b,0,18,1.6); pl.position.set(lx,ly,lz); // 对准真路灯灯头/广场庭院灯
-scene.add(pl); lampLights.push(pl);
+lampLights.push(pl); // GPT性能:真光源只留最近3盏灯池,昼夜强度仍写lampLights
 }
+const lampPool=Array.from({length:3},()=>{const p=new THREE.PointLight(0xffbf83,0,16,1.8);scene.add(p);return p;});
+const lampRank=lampLights.slice();
+function updateLampPool(){ const p=camera.position;
+ const d2=l=>{const x=l.position.x-p.x,z=l.position.z-p.z;return x*x+z*z;};
+ lampRank.sort((a,b)=>d2(a)-d2(b));
+ for(let i=0;i<lampPool.length;i++){ const src=lampRank[i],dst=lampPool[i];
+  if(!src){dst.intensity=0;continue;}
+  const d=Math.sqrt(d2(src)), fade=1-THREE.MathUtils.smoothstep(d,18,30);
+  dst.position.copy(src.position); dst.intensity=src.intensity*fade; } }
 // 雨雪粒子（Points 循环下落，范围覆盖整条街道）
 function makePrecip(count,size,color,opacity){
 const pos=new Float32Array(count*3);
@@ -781,8 +791,8 @@ const pts=new THREE.Points(geo,pmat);
 pts.visible=false; pts.frustumCulled=false; scene.add(pts);
 return pts;
 }
-const rainPts=makePrecip(1600,0.04,0xa9c6ff,0.5);
-const snowPts=makePrecip(1000,0.09,0xffffff,0.9);
+const rainPts=makePrecip(IS_TOUCH?850:1250,0.038,0xa9c6ff,0.43);
+const snowPts=makePrecip(IS_TOUCH?480:750,0.072,0xfff7fd,0.72);
 // 豆浆铺蒸汽：桌上碗/摊位位置白色软粒子上升消散（Sprite 逐个调透明度/大小）
 const steamTex=canvasTex(128,128,(g)=>{
 const gr=g.createRadialGradient(64,64,4,64,64,62);
@@ -885,7 +895,7 @@ for (const f of modelFills) f.light.intensity=fl;
 }
 const ENV_PRESETS={
 dusk:{ top:[0.16,0.14,0.38], mid:[0.55,0.32,0.55], low:[1.0,0.55,0.35],
-fog:0xa8749c, fogNear:50, fogFar:140, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.45,
+fog:0xa8749c, fogNear:50, fogFar:140, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.28,
 sun:0xffc08a, sunInt:2.1, sunPos:[-25,26,-40], disc:0xffc98a, discOp:.95, discPos:[-38,13,-150],
 glow:0xff9a5c, glowOp:.28, lamp:0.88 }, // 黄昏路灯就亮起来(旧0.55太暗)
 day:{ top:[0.22,0.48,0.88], mid:[0.52,0.72,0.94], low:[0.84,0.90,0.96],
@@ -992,18 +1002,15 @@ if (!opts||opts.ambient!==false){ try{ syncAmbientVol(); }catch(e){} } // 逐帧
 }
 applyEnv();
 function updatePrecip(dt,t){
-if (rainPts.visible){
-const a=rainPts.geometry.attributes.position;
-for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*(8.5+(i%9)); if(y<0)y=13+Math.random()*4;
-a.setY(i,y); a.setX(i,a.getX(i)+dt*1.1>12?-12:a.getX(i)+dt*1.1); }
-a.needsUpdate=true;
-}
-if (snowPts.visible){
-const a=snowPts.geometry.attributes.position;
-for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*(0.9+(i%7)*0.14); if(y<0)y=13+Math.random()*4;
-a.setY(i,y); a.setX(i,a.getX(i)+Math.sin(t*(0.9+(i%5)*0.3)+i)*dt*(0.2+(i%4)*0.12)); }
-a.needsUpdate=true;
-}
+if (rainPts.visible){ const a=rainPts.geometry.attributes.position,p=a.array,dx=dt*1.1;
+for (let i=0,j=0;i<a.count;i++,j+=3){ let y=p[j+1]-dt*(8.5+(i%9)); if(y<0)y=13+Math.random()*4;
+p[j+1]=y; const x=p[j]+dx; p[j]=x>12?x-24:x; }
+a.needsUpdate=true; }
+if (snowPts.visible){ const a=snowPts.geometry.attributes.position,p=a.array;
+const ss=[0,1,2,3,4].map(k=>Math.sin(t*(0.9+k*0.3))), sc=[0,1,2,3,4].map(k=>Math.cos(t*(0.9+k*0.3)));
+for (let i=0,j=0;i<a.count;i++,j+=3){ let y=p[j+1]-dt*(0.9+(i%7)*0.14); if(y<0)y=13+Math.random()*4;
+p[j+1]=y; const k=i%5; p[j]+=(ss[k]*Math.cos(i)+sc[k]*Math.sin(i))*dt*(0.2+(i%4)*0.12); }
+a.needsUpdate=true; }
 }
 
 /* ================= 人物 billboard ================= */
@@ -1056,7 +1063,7 @@ o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.a
 o.bubbleUntil=performance.now()+(EMO_BUBBLE_MS[expr]||3200); // tick 里按截止时间摘，帧驱动不靠定时器
 o.bubbleExpr=expr;
 }
-else o.bubble.classList.remove('on');
+else { o.bubble.classList.remove('on'); o.bubbleUntil=0; o.bubbleExpr=null; o.bubble.textContent=''; }
 }
 if (talkingTo===id) updateDlgAvatar(o.ch, expr);
 applyFaceTex(o);
@@ -2615,7 +2622,7 @@ pg.group.rotation.y=pg.yaw; syncPigeonShadow(pg); continue;}
       pg.state='fly'; pg.flyT=0; pg.from=[pg.pos[0],0.18,pg.pos[1]];
       const ang=Math.random()*Math.PI*2, rr=3+Math.random()*6;
       pg.to=[Math.cos(ang)*rr,0.18,54+Math.sin(ang)*rr]; // 盘旋落回广场地面
-      if(typeof sfxFlutter==='function') sfxFlutter(0.16); if(typeof sfxCoo==='function') sfxCoo(0.06);
+      if(performance.now()-(updatePigeons.lastSfx||0)>240){ updatePigeons.lastSfx=performance.now(); if(typeof sfxFlutter==='function') sfxFlutter(0.16); if(typeof sfxCoo==='function') sfxCoo(0.06); }
     }
     if (pg.state==='fly'){
       pg.flyT+=dt/3.2; const k=Math.min(1,pg.flyT), e=k*k*(3-2*k);
@@ -2705,11 +2712,14 @@ grounded=false; jumpVy=4.6;
 }
 /* ---- 环境音效：Kenney CC0 / OpenGameArt CC0·CC-BY，文件在 assets/audio ---- */
 const SFX={};
+const activeSfx=new Set();
 function playSfx(name,vol=1,rate=1){
-if (!prefs.sfxOn || !(prefs.sfxVol>0)) return;
+if (!prefs.sfxOn || !(prefs.sfxVol>0) || activeSfx.size>=10) return;
 try{
 const a=(SFX[name]||(SFX[name]=new Audio('assets/audio/'+name+'.mp3'))).cloneNode();
-a.volume=Math.min(1,prefs.sfxVol*vol); a.playbackRate=rate; a.play().catch(()=>{});
+a.volume=Math.min(1,prefs.sfxVol*vol); a.playbackRate=rate;
+const rel=()=>{activeSfx.delete(a); a.onended=a.onerror=null;};
+a.onended=a.onerror=rel; activeSfx.add(a); a.play().catch(rel);
 }catch(e){}
 }
 
@@ -3473,7 +3483,7 @@ sausage.lookAt(mouth.x+Math.sin(fc.yaw),mouth.y,mouth.z+Math.cos(fc.yaw)); sausa
 }
 }
 
-let bobT=0, smoothGy=null; // smoothGy=平滑后的脚下地面高(镜头用)
+let bobT=0, smoothGy=null, moveVX=0, moveVZ=0, actualSpeed=0, bobAmp=0, prevRiding=false; // GPT手感:加减速/FOV/bob // smoothGy=平滑后的脚下地面高(镜头用)
 function updatePlayer(dt){
 if (!started) return;
 let f=0,s=0;
@@ -3511,12 +3521,25 @@ stamina=Math.min(100,stamina+14*dt);
 if (exhausted && stamina>25) exhausted=false;
 }
 const stamEl=document.getElementById('stamina');
-document.getElementById('staminaBar').style.width=stamina+'%';
+const _stamUI=Math.round(stamina*10);
+if(_stamUI!==window.__lastStamUI){ window.__lastStamUI=_stamUI;
+ const _sb=document.getElementById('staminaBar'); _sb.style.width='100%'; _sb.style.transformOrigin='left center';
+ _sb.style.transform=`scaleX(${_stamUI/1000})`; }
 stamEl.classList.toggle('tired',exhausted);
-let speed=riding?8.6:(crouching?1.7:(running?7.2:3.6));
-if(crashSlowT>0){ crashSlowT-=dt; speed*=0.35; } // 撞上人/猫车速骤降
+stamEl.style.opacity=(stamina>=99.95&&!running)?0.28:1;
+let speed=riding?10.2:(crouching?1.7:(running?7.2:3.6)); // GPT手感:骑车10.2拉开与跑步差距
+const crashed=crashSlowT>0;
+if(crashed){ crashSlowT-=dt; speed*=0.35; }
+if(riding!==prevRiding){ moveVX=moveVZ=0; prevRiding=riding; }
 const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
-const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
+const tvx=(-sin*f + cos*s)*speed, tvz=(-cos*f - sin*s)*speed;
+const reversing=moveVX*tvx+moveVZ*tvz<0;
+const resp=crashed?32:riding?(reversing?12:moving?4.8:8.5):(reversing?28:moving?16:24);
+const _mk=1-Math.exp(-resp*dt);
+moveVX+=(tvx-moveVX)*_mk; moveVZ+=(tvz-moveVZ)*_mk;
+if(!moving&&Math.hypot(moveVX,moveVZ)<0.035) moveVX=moveVZ=0;
+if((sitting||talkingTo)&&!moving) moveVX=moveVZ=0;
+const vx=moveVX, vz=moveVZ, moveStartX=player.pos.x, moveStartZ=player.pos.z;
 const moveSteps=Math.max(1,Math.ceil(Math.hypot(vx,vz)*dt/0.16)); // 高速/低帧率分子步,防穿墙漏撞
 const subDt=dt/moveSteps;
 for(let moveStep=0;moveStep<moveSteps;moveStep++){
@@ -3543,6 +3566,7 @@ for(let moveStep=0;moveStep<moveSteps;moveStep++){
   }
   bikeCrashCheck(vx,vz);
 }
+actualSpeed=Math.min(Math.hypot(vx,vz),Math.hypot(player.pos.x-moveStartX,player.pos.z-moveStartZ)/Math.max(dt,0.001));
 for (const ch of CHARACTERS){
 if(charObjs[ch.id]&&charObjs[ch.id].crash) continue; // 正飞着,别把玩家弹开
 const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
@@ -3562,13 +3586,19 @@ const gy=smoothGy;
 if (sitting && moving){ sitting=null; toast('你站了起来'); }
 const eyeY=sitting? 0.14+0.98 : gy + (EYE_H-0.57*crouchAmt) + jumpY + (riding?0.28:0);
 const bobPrev=bobT;
-bobT += dt*(moving&&grounded?speed*1.7:0);
-if (!riding&&moving&&grounded&&started&&Math.floor(bobPrev/Math.PI)!==Math.floor(bobT/Math.PI))
+const locomoting=grounded&&actualSpeed>0.18&&!sitting;
+bobT += dt*(locomoting?actualSpeed*(riding?1.25:1.7):0);
+if (!riding&&locomoting&&started&&Math.floor(bobPrev/Math.PI)!==Math.floor(bobT/Math.PI))
 playStep(running,crouching);
-if (riding&&moving&&started&&Math.floor(bobPrev/(Math.PI/2))!==Math.floor(bobT/(Math.PI/2))){
+if (riding&&locomoting&&started&&Math.floor(bobPrev/(Math.PI/2))!==Math.floor(bobT/(Math.PI/2))){
 synthNoise(0.05,0.045,5200,'highpass',0.8); // 链条咔哒
 if(prefs.weather==='rain') synthNoise(0.18,0.05,2800,'highpass',0.7); } // 雨天轮胎水声
-const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
+const targetAmp=locomoting?(riding?0.004:crouching?0.007:running?0.025:0.016):0;
+bobAmp+=(targetAmp-bobAmp)*(1-Math.exp(-15*dt));
+const bob=Math.sin(bobT)*bobAmp;
+const motionT=THREE.MathUtils.smoothstep(actualSpeed,3.6,riding?10.2:7.2);
+const targetFov=talkingTo?66:66+motionT*(riding?7:4);
+if(Math.abs(camera.fov-targetFov)>0.01){ camera.fov+=(targetFov-camera.fov)*(1-Math.exp(-8*dt)); camera.updateProjectionMatrix(); }
 // 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
 camera.position.set(player.pos.x, eyeY+bob, player.pos.z);
@@ -4638,7 +4668,7 @@ startGame(); startAmbient();
 /* ---- 画质 / 面板 / 动作按钮 / 自动存档 ---- */
 function applyQuality(){
 const q=prefs.quality;
-renderer.setPixelRatio(q==='low'?1:q==='mid'?Math.min(devicePixelRatio,1.25):Math.min(devicePixelRatio,IS_TOUCH?1.6:2));
+renderer.setPixelRatio(q==='low'?1:q==='mid'?Math.min(devicePixelRatio,1.25):Math.min(devicePixelRatio,IS_TOUCH?1.4:1.75));
 sunLight.castShadow = q!=='low';
 const sm=q==='high'&&!IS_TOUCH?2048:1024;
 if (sunLight.shadow.mapSize.x!==sm){ sunLight.shadow.mapSize.set(sm,sm);
@@ -4871,6 +4901,7 @@ if(mobHitT>=5){ mobHitT=0; for(const ch of CHARACTERS) addAff(ch.id,-1); renderA
 else if(Math.floor(mobT*2)!==Math.floor((mobT-dt)*2)) renderAff();
 if(guilt<=0){ toast('💀 你被围殴打死了…'); deathReset();}}
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
+updateLampPool();
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
 sunLight.target.updateMatrixWorld();
