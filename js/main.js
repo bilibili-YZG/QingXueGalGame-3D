@@ -25,29 +25,36 @@ return REMOTE_BASE + ch.remotePrefix + expr + '.webp';
 }
 
 /* ================= 状态 ================= */
-const aff = Object.assign({znyx:10, cyjg:15, ljy:10, ctrx:10, zjm:10}, JSON.parse(localStorage.getItem('xyl3d_aff')||'{}'));
+// 安全读写存档：localStorage 被禁用(隐私模式/策略)或内容损坏时回落默认值，不让模块顶层抛错白屏
+let resetting=false; // 重置存档进行中：卸载时的自动存档不得把刚清掉的数据写回
+function lsRaw(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function lsJSON(k,fb){ try{ const v=JSON.parse(lsRaw(k)||'null'); return (v===null||v===undefined)?fb:v; }catch(e){ return fb; } }
+function lsObj(k){ const v=lsJSON(k,{}); return (v&&typeof v==='object'&&!Array.isArray(v))?v:{}; }
+const aff = Object.assign({znyx:10, cyjg:15, ljy:10, ctrx:10, zjm:10}, lsObj('xyl3d_aff'));
+for (const k of Object.keys(aff)){ const v=+aff[k]; aff[k]=isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):10; } // 存档被改坏(NaN/字符串/越界)时回落
 const histories = { znyx:[], cyjg:[], ljy:[], ctrx:[], zjm:[]}; // 每人对话上下文（AI 模式）
 // 罪恶值:撞人/撞动物涨,慢慢降;满100全员+动物围殴,打死黑屏结算重置。被撞记录进对话上下文(谁/何时/好感变化)
 let guilt=0; try{ const g=JSON.parse(localStorage.getItem('xyl3d_guilt')||'null');
 if(g&&isFinite(g.v)) guilt=Math.max(0,Math.min(100,g.v-Math.floor((Date.now()-(g.t||Date.now()))/60000)));}catch(e){}
 let crashLog=[]; try{ crashLog=JSON.parse(localStorage.getItem('xyl3d_crashlog')||'[]')||[];}catch(e){}
 let mobActive=false, mobT=0, mobHitT=0;
-function saveGuilt(){ try{ localStorage.setItem('xyl3d_guilt',JSON.stringify({v:Math.round(guilt*10)/10,t:Date.now()}));
+function saveGuilt(){ if(resetting) return; try{ localStorage.setItem('xyl3d_guilt',JSON.stringify({v:Math.round(guilt*10)/10,t:Date.now()}));
 localStorage.setItem('xyl3d_crashlog',JSON.stringify(crashLog.slice(-30)));}catch(e){}}
 function guiltLabel(){ return guilt>=100?'罪大恶极':guilt>=60?'恶名远扬':guilt>=30?'惹人嫌':guilt>=1?'有点过分':'清白';}
 let cfg = Object.assign({base:'https://api.deepseek.com/v1', key:'', model:'deepseek-chat'},
-JSON.parse(localStorage.getItem('xyl3d_ai_cfg')||'{}'));
+lsObj('xyl3d_ai_cfg'));
 // 玩家档案：名字+性别（原版开局命名选性别），没填过 profileSet=false，进游戏前先补
-let profileSet = !!localStorage.getItem('xyl3d_player');
+let profileSet = !!lsRaw('xyl3d_player');
 let profile = Object.assign({name:'转校生', gender:'m'},
-JSON.parse(localStorage.getItem('xyl3d_player')||'{}'));
+lsObj('xyl3d_player'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
 const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
-voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
-prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, prefs.voices||{});
+voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, lsObj('xyl3d_prefs'));
+prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, (prefs.voices&&typeof prefs.voices==='object')?prefs.voices:{});
 const LANGS={zh:{name:'简体中文',hint:'zh',boost:'Chinese'},'zh-Hant':{name:'繁體中文',hint:'zh',boost:'Chinese'},
 ja:{name:'日语',hint:'ja',boost:'Japanese'},en:{name:'英语',hint:'en',boost:'English'},
 ko:{name:'韩语',hint:'ko',boost:'Korean'},fr:{name:'法语',hint:'fr',boost:'French'},
@@ -272,6 +279,7 @@ if (h) for (const k in histories) if (Array.isArray(h[k])) histories[k]=h[k].sli
 let logEntries=[]; try{ logEntries=JSON.parse(localStorage.getItem('xyl3d_log')||'[]')||[]; }catch(e){}
 const savedPos=(()=>{ try{return JSON.parse(localStorage.getItem('xyl3d_pos')||'null')}catch(e){return null} })();
 function saveState(){
+if (resetting) return;
 try{
 localStorage.setItem('xyl3d_hist',JSON.stringify(histories));
 localStorage.setItem('xyl3d_log',JSON.stringify(logEntries.slice(-300)));
@@ -2837,10 +2845,10 @@ clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2400)
 }
 /* ================= 场景互动:E键提示/摸猫喂猫/售货机/坐下/摇树/路灯/进店买礼物 ================= */
 let sitting=null;
-let giftBag=JSON.parse(localStorage.getItem('xyl3d_giftbag')||'[]');
-const _oldGift=JSON.parse(localStorage.getItem('xyl3d_gift')||'null');
-if (_oldGift){ giftBag.push(_oldGift); localStorage.removeItem('xyl3d_gift'); localStorage.setItem('xyl3d_giftbag',JSON.stringify(giftBag)); }
-function saveGiftBag(){ localStorage.setItem('xyl3d_giftbag',JSON.stringify(giftBag)); }
+let giftBag=lsJSON('xyl3d_giftbag',[]); if(!Array.isArray(giftBag)) giftBag=[];
+const _oldGift=lsJSON('xyl3d_gift',null);
+if (_oldGift){ giftBag.push(_oldGift); try{ localStorage.removeItem('xyl3d_gift'); }catch(e){} lsSet('xyl3d_giftbag',JSON.stringify(giftBag)); }
+function saveGiftBag(){ if(resetting) return; lsSet('xyl3d_giftbag',JSON.stringify(giftBag)); }
 const interactTip=document.createElement('div');
 interactTip.style.cssText='position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 18px;font-size:14px;z-index:18;display:none;pointer-events:none;white-space:nowrap';
 document.body.appendChild(interactTip);
@@ -2947,9 +2955,10 @@ if(!busy) askAI(id,'（玩家刚刚当面送了你'+g.item+'。'+(sc?sc.react:'�
 }
 window.__giftSystem={catalog:SHOP_CATALOG,prefs:GIFT_PREFS,score:giftScore,openShop,openGiftBag,deliver:deliverGift,get bag(){return giftBag;}};
 /* ================= 背包/装备栏/手枪/血量(人物100HP 动物50HP 不显示血量) ================= */
-let bagItems=JSON.parse(localStorage.getItem('xyl3d_bagitems')||'null')||{sausage:3,drink:0};
-function saveBagItems(){ localStorage.setItem('xyl3d_bagitems',JSON.stringify(bagItems)); }
-let equipped=localStorage.getItem('xyl3d_equipped')||'hand';
+let bagItems=lsJSON('xyl3d_bagitems',null); if(!bagItems||typeof bagItems!=='object'||Array.isArray(bagItems)) bagItems={sausage:3,drink:0};
+for (const k of ['sausage','drink']){ const v=+bagItems[k]; bagItems[k]=isFinite(v)&&v>0?Math.floor(v):0; }
+function saveBagItems(){ if(resetting) return; lsSet('xyl3d_bagitems',JSON.stringify(bagItems)); }
+let equipped=lsRaw('xyl3d_equipped')||'hand';
 function hasGun(){ return giftBag.some(g=>g.tags&&g.tags.includes('手枪')); }
 function buildGunMesh(){
 const g=new THREE.Group();
@@ -3439,7 +3448,7 @@ function addAff(id, delta){
 delta = Math.round(THREE.MathUtils.clamp(delta||0,-5,8));
 if (!delta) return;
 aff[id]=THREE.MathUtils.clamp(aff[id]+delta,0,100);
-localStorage.setItem('xyl3d_aff',JSON.stringify(aff));
+lsSet('xyl3d_aff',JSON.stringify(aff));
 renderAff(id,delta);
 }
 renderAff();
@@ -3459,6 +3468,10 @@ if (voiceAudio){ try{voiceAudio.pause();}catch(e){} voiceAudio=null; }
 function voiceFail(kind,msg){
 console.warn('[voice]',kind,msg);
 if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
+}
+function fetchT(url,opts,ms=25000){ // 语音接口超时保护：卡住的请求会让整轮语音一直「生成中」
+const c=new AbortController(); const tm=setTimeout(()=>c.abort(),ms);
+return fetch(url,Object.assign({},opts,{signal:c.signal})).finally(()=>clearTimeout(tm));
 }
 async function fetchTtsUrl(line){
 reloadPrefs();
@@ -3487,7 +3500,7 @@ const base=(prefs.ttsBase&&prefs.ttsBase.includes('dashscope'))?cfg.base:(prefs.
 const model=(prefs.ttsModel&&!prefs.ttsModel.startsWith('cosyvoice'))?prefs.ttsModel:'tts-1';
 const voice=prefs.voices[ch.id]||style.openai;
 window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
-const resp=await fetch(window.__ttsLast.url,{method:'POST',
+const resp=await fetchT(window.__ttsLast.url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify({model,voice,input:text})});
 if (!resp.ok){ const t=await resp.text().catch(()=>'');
@@ -3518,7 +3531,7 @@ voice_setting:{voice_id:voice,speed:style.rate,vol:1,pitch:Math.round((style.pit
 audio_setting:{sample_rate:32000,bitrate:128000,format:'mp3',channel:1},
 language_boost:LANGS[synthLang].boost,output_format:'url'}};
 window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
-const resp=await fetch(url,{method:'POST',
+const resp=await fetchT(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
 const j=await resp.json().catch(()=>null);
@@ -3537,7 +3550,7 @@ const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
 input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
 instruction:style.instruction+(synthLang!=='zh'?'，用自然的'+LANGS[synthLang].name+'语调朗读':''),language_hints:[LANGS[synthLang].hint]}};
 window.__ttsLast={provider:'bailian',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
-const resp=await fetch(url,{method:'POST',
+const resp=await fetchT(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
 const j=await resp.json().catch(()=>null);
@@ -3553,7 +3566,8 @@ audioUrl=j.output.audio.url;
 }
 return audioUrl;
 }catch(e){
-if (e instanceof TypeError) voiceFail('cors','连不上语音接口（网络不通或跨域被拦），检查语音 Base');
+if (e&&e.name==='AbortError') voiceFail('timeout','语音接口 25 秒没有响应，这句先只出字');
+else if (e instanceof TypeError) voiceFail('cors','连不上语音接口（网络不通或跨域被拦），检查语音 Base');
 else voiceFail('api',String(e&&e.message||e));
 return null;
 }
@@ -3628,6 +3642,8 @@ askAI(id, first
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
 function closeDialog(){
+if (aiAbort){ aiAbort.__closed=true; try{aiAbort.abort();}catch(e){} }
+clearInterval(typeTimer); typing=false;
 lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 const _prevTalk=talkingTo; talkingTo=null; lineQueue=[]; currentOptions=null;
@@ -3664,6 +3680,7 @@ document.getElementById('btnFeed').onclick=feedSausage;
 document.getElementById('btnGift').onclick=openGiftBag;
 
 let lineSeq=0, waitingVoice=false, currentPresent=null;
+let aiAbort=null; // 进行中的 AI 请求，离开对话时中止，避免 busy 卡死
 function showLine(line){
 const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
@@ -3846,6 +3863,7 @@ return probs;
 async function askAI(id, playerText){
 if (busy) return;
 busy=true;
+const ctrl=new AbortController(); aiAbort=ctrl; let aiTimer=null;
 optsBox.style.display='none';
 const ch=CHARACTERS.find(c=>c.id===id);
 dlgName.textContent=ch.name;
@@ -3866,7 +3884,9 @@ let correction='';
 for (let attempt=0; attempt<2; attempt++){
 reloadPrefs();
 const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
+clearTimeout(aiTimer); aiTimer=setTimeout(()=>ctrl.abort(),45000); // 45 秒无响应就中止，别让对话永远「思考中」
 const resp=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{
+signal:ctrl.signal,
 method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
 body:JSON.stringify({model:cfg.model, temperature:.85,
@@ -3899,7 +3919,7 @@ if (talkingTo===id){
 dlgName.textContent='系统';
 dlgAvatarEl.style.display='none';
 dlgName.style.background='#8a3b5e';
-dlgText.textContent=`AI 请求失败：${err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`;
+dlgText.textContent=`AI 请求失败：${err&&err.name==='AbortError'?'请求超时（45 秒没有响应）':err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`;
 dlgNext.textContent='';
 optsBox.innerHTML=''; optsBox.style.display='flex';
 for (const [label,fn] of [['重试',()=>askAI(id,playerText)],
@@ -3910,7 +3930,7 @@ b.onclick=()=>{optsBox.style.display='none'; fn();};
 optsBox.appendChild(b);
 }
 }
-}finally{ busy=false;}
+}finally{ clearTimeout(aiTimer); if(aiAbort===ctrl) aiAbort=null; busy=false;}
 }
 
 /* ================= 设置与开始 ================= */
@@ -4482,7 +4502,11 @@ speakLine({who:testWho,text:testLines[testWho],ja:testJa[testWho],tts:{zh:testLi
 };
 document.getElementById('btnResetSave').onclick=()=>{
 if (!confirm('重置存档？好感、对话记录、位置和名字性别都会清掉，API 配置保留。')) return;
-['xyl3d_aff','xyl3d_hist','xyl3d_log','xyl3d_pos','xyl3d_player','xyl3d_guilt','xyl3d_crashlog'].forEach(k=>localStorage.removeItem(k));
+resetting=true; // 先上锁：location.reload 卸载时 visibilitychange 会触发 saveState，不上锁会把对话/位置写回去
+['xyl3d_aff','xyl3d_hist','xyl3d_log','xyl3d_pos','xyl3d_player','xyl3d_guilt','xyl3d_crashlog',
+'xyl3d_giftbag','xyl3d_gift','xyl3d_bagitems','xyl3d_equipped','xyl3d_gunTaken',
+'xyl3d_cat_aff','xyl3d_doupi_aff','xyl3d_shiba_aff','xyl3d_cat_aff_crash','xyl3d_doupi_aff_crash','xyl3d_shiba_aff_crash'
+].forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} });
 location.reload();
 };
 // 剧情记录面板
