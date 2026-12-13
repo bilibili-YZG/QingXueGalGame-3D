@@ -1006,6 +1006,116 @@ bike.group.rotation.z=Math.sin(performance.now()*0.008)*0.012; // 骑行轻晃
 } else bike.group.rotation.z=0.045; // 停放微靠墙倾斜
 }
 
+/* ================= 骑车撞人/猫:快速撞飞(抛物线翻滚落地爬起),慢速推开吓一跳,轻喜剧不血腥 ================= */
+let crashSlowT=0, crashShakeT=0; // 撞上后车速骤降+镜头小震
+const CRASH_LINES={znyx:'张宁远爬起来拍拍灰：「……报错了。肇事者是你。」',
+cyjg:'常一江爬起来叉腰：「……无语！骑车不看路啊你！」',
+ljy:'李佳瑜爬起来眼睛发亮：「哇——被撞飞了！这可是大新闻！」',
+ctrx:'陈天睿爬起来炸毛：「不许拒绝！导演命令你道歉！」'};
+function showCrashBubble(o,sym,ms){ if(!o.bubble) return;
+o.bubble.textContent=sym; o.bubble.classList.remove('on'); void o.bubble.offsetWidth;
+o.bubble.classList.add('on'); o.bubbleUntil=performance.now()+ms; o.bubbleExpr=null; }
+function crashDir(vx,vz,rx,rz){ const sp=Math.hypot(vx,vz)||1;
+let dx=vx/sp, dz=vz/sp; const side=Math.sign(dx*rz-dz*rx)||1;
+dx+=-dz*side*0.28; dz+=dx*side*0.28; const l=Math.hypot(dx,dz)||1;
+return {x:dx/l,z:dz/l}; }
+function launchChar(o,ch,vx,vz,sp){
+const d=crashDir(vx,vz,ch.pos[0]-player.pos.x,ch.pos[1]-player.pos.z);
+const dist=Math.min(5,3.0+(sp-4.5)*0.55);
+o.crash={phase:'fly',t:0,dur:0.82,fromX:ch.pos[0],fromZ:ch.pos[1],
+toX:THREE.MathUtils.clamp(ch.pos[0]+d.x*dist,-7.4,7.4),
+toZ:THREE.MathUtils.clamp(ch.pos[1]+d.z*dist,-42,42),
+peak:1.5+Math.min(0.6,(sp-4.5)*0.15),axis:new THREE.Vector3(-d.z,0,d.x)};
+o.crashCd=5; o.crashY=0; o.exprResetT=0;
+if(o.blobShadow) o.blobShadow.visible=false; // 飞起来时接触影别跟着翻
+if(o.roam){ o.roam.state='pause'; o.roam.t=5; o.roam.target=null; }
+setExpr(ch.id,'sur'); showCrashBubble(o,'❗',1500);
+addAff(ch.id,-2); ringBell(); playSfx('land',1,0.65);
+toast(`💥 撞飞${ch.name}了！她飞出去摔在地上…好感-2`);
+crashSlowT=0.9; crashShakeT=0.45;
+}
+function startleChar(o,ch,vx,vz){
+const d=crashDir(vx,vz,ch.pos[0]-player.pos.x,ch.pos[1]-player.pos.z);
+ch.pos[0]=THREE.MathUtils.clamp(ch.pos[0]+d.x*0.85,-7.4,7.4);
+ch.pos[1]=THREE.MathUtils.clamp(ch.pos[1]+d.z*0.85,-42,42);
+o.startleT=0.5; o.crashCd=3;
+if(o.roam){ o.roam.state='pause'; o.roam.t=Math.max(o.roam.t,2); o.roam.target=null; }
+setExpr(ch.id,'sur'); showCrashBubble(o,'❗',1300);
+addAff(ch.id,-1); ringBell();
+toast(`🚲 慢速蹭到${ch.name}，把她吓一跳推开了…好感-1`);
+crashSlowT=Math.max(crashSlowT,0.45); crashShakeT=Math.max(crashShakeT,0.25);
+}
+function updateCharCrash(o,ch,dt){
+const c=o.crash; c.t+=dt; let angle=0;
+if(c.phase==='fly'){ const k=Math.min(1,c.t/c.dur), e=1-(1-k)*(1-k);
+ch.pos[0]=c.fromX+(c.toX-c.fromX)*e; ch.pos[1]=c.fromZ+(c.toZ-c.fromZ)*e;
+o.crashY=4*c.peak*k*(1-k); angle=-Math.PI*1.5*Math.pow(k,1.15); // 抛物线+后空翻
+if(k>=1){ c.phase='down'; c.t=0; o.crashY=0; playSfx('land',0.95,0.8);
+setExpr(ch.id,'cry'); showCrashBubble(o,'💫',1500); } }
+else if(c.phase==='down'){ angle=-Math.PI*1.5; o.crashY=0; // 躺地上缓一缓
+if(c.t>=0.95){ c.phase='up'; c.t=0; } }
+else { const k=Math.min(1,c.t/0.7), e=1-Math.pow(1-k,3); // 爬起来
+angle=-Math.PI*1.5-Math.PI*0.5*e; o.crashY=Math.sin(k*Math.PI)*0.06;
+if(k>=1){ o.crash=null; o.crashY=0; o.group.quaternion.identity();
+if(o.blobShadow) o.blobShadow.visible=true;
+if(o.roam){ o.roam.state='pause'; o.roam.t=2.5+Math.random()*2;
+o.roam.yaw=Math.atan2(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]); }
+setExpr(ch.id,'ann'); showCrashBubble(o,'💢',2200); o.exprResetT=2.6;
+toast(CRASH_LINES[ch.id]||`${ch.name}爬起来了`); return; } }
+o.group.quaternion.setFromAxisAngle(c.axis,angle);
+}
+function launchCat(c,vx,vz,fast){
+const d=crashDir(vx,vz,c.pos[0]-player.pos.x,c.pos[1]-player.pos.z);
+const dist=fast?2.3:0.95;
+c.crash={phase:'fly',t:0,dur:fast?0.72:0.45,fast,fromX:c.pos[0],fromZ:c.pos[1],
+toX:THREE.MathUtils.clamp(c.pos[0]+d.x*dist,-7.4,7.4),
+toZ:THREE.MathUtils.clamp(c.pos[1]+d.z*dist,-42,42),
+peak:fast?0.95:0.35,axis:new THREE.Vector3(-d.z,0,d.x),away:d};
+c.state='crash'; c.crashCd=4; c.crashY=0;
+playSfx('cat',1,1.45); ringBell();
+if(fast){ c.aff=Math.max(0,c.aff-1); if(c===cat)catAff=c.aff;
+localStorage.setItem(c.affKey,c.aff); renderAff();
+toast(`💥 撞飞${c.name}了！它翻个跟头落地…好感-1`);
+crashSlowT=0.8; crashShakeT=0.4; }
+else{ toast(`🚲 慢速蹭到${c.name}，它吓得跳开了`);
+crashSlowT=Math.max(crashSlowT,0.4); crashShakeT=Math.max(crashShakeT,0.22); }
+}
+function updateCatCrash(c,dt){
+const cr=c.crash; cr.t+=dt; let angle=0;
+if(cr.phase==='fly'){ const k=Math.min(1,cr.t/cr.dur), e=1-(1-k)*(1-k);
+c.pos[0]=cr.fromX+(cr.toX-cr.fromX)*e; c.pos[1]=cr.fromZ+(cr.toZ-cr.fromZ)*e;
+c.crashY=4*cr.peak*k*(1-k); angle=cr.fast? -Math.PI*1.5*Math.pow(k,1.15) : -Math.PI*0.5*Math.sin(k*Math.PI);
+if(k>=1){ cr.phase='down'; cr.t=0; c.crashY=0; if(cr.fast) playSfx('land',0.6,1.2); } }
+else if(cr.phase==='down'){ angle=cr.fast? -Math.PI*1.5 : 0; c.crashY=0;
+if(cr.t>=(cr.fast?0.7:0.15)){ cr.phase='up'; cr.t=0; } }
+else { const k=Math.min(1,cr.t/(cr.fast?0.55:0.3)), e=1-Math.pow(1-k,3);
+angle=cr.fast? -Math.PI*1.5-Math.PI*0.5*e : 0; c.crashY=Math.sin(k*Math.PI)*0.04;
+if(k>=1){ c.crash=null; c.crashY=0; c.group.quaternion.identity();
+c.state='walk'; c.t=7; c.fleeT=6; // 爬起来赶紧溜远点,几秒内不蹭人
+c.target=[THREE.MathUtils.clamp(c.pos[0]+cr.away.x*4,-7.2,7.2),
+THREE.MathUtils.clamp(c.pos[1]+cr.away.z*4,-40,40)];
+catPlay(c,'Walking'); playSfx('cat',0.8,1.2);
+c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]); return; } }
+c.group.quaternion.setFromAxisAngle(cr.axis,angle);
+c.group.position.set(c.pos[0],catGroundY(c)+(c.crashY||0),c.pos[1]);
+}
+function bikeCrashCheck(vx,vz){ // 只在骑车时:走路撞人仍是原来的推开玩家
+if(!riding||!started) return;
+const sp=Math.hypot(vx,vz); if(sp<1.4) return; // 蹭行速度不算撞
+for(const ch of CHARACTERS){ const o=charObjs[ch.id];
+if(!o||o.crash||o.crashCd>0||talkingTo===ch.id) continue;
+const rx=ch.pos[0]-player.pos.x, rz=ch.pos[1]-player.pos.z, d=Math.hypot(rx,rz);
+if(d>0.98) continue;
+if((rx*vx+rz*vz)/Math.max(d,0.01) < sp*0.25) continue; // 没朝她开过去不算
+if(sp>=4.5) launchChar(o,ch,vx,vz,sp); else startleChar(o,ch,vx,vz);
+return; }
+for(const c of cats){ if(!c.ready||c.crash||c.crashCd>0) continue;
+const rx=c.pos[0]-player.pos.x, rz=c.pos[1]-player.pos.z, d=Math.hypot(rx,rz);
+if(d>0.8) continue;
+if((rx*vx+rz*vz)/Math.max(d,0.01) < sp*0.25) continue;
+launchCat(c,vx,vz,sp>=4.5); return; }
+}
+
 /* ================= 街道猫咪:橘猫 + 豆皮(布偶猫,模型待用户传 doupi.glb) ================= */
 function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip,opts={}){
   // yawOff:身体轴线(头-胯)与移动方向的偏差(橘猫-19°/豆皮-71°),整猫转 yawOff 让身体朝前;
@@ -1084,6 +1194,8 @@ c.pos[1]=THREE.MathUtils.clamp(c.pos[1],-42,42);
 function updateOneCat(c,dt){
 if (!c.ready) return;
 c.mixer.update(dt);
+if(c.crashCd>0)c.crashCd-=dt;
+if(c.crash){ updateCatCrash(c,dt); return; } // 被撞飞期间不溜达不蹭人
 // 分姿势高度:目标 lift 按当前动画,平滑过渡(走路不陷/趴睡不悬)
 if (c.model){
 const targetY=c.baseY+(c.liftByClip[c.cur]??c.lift);
@@ -1107,7 +1219,8 @@ if (c.heartT>0){ c.heartT-=dt; c.heart.position.set(c.pos[0],0.75+(1.6-c.heartT)
 c.heart.material.opacity=Math.min(1,c.heartT); } else c.heart.material.opacity=0;
 // 主角走近:看你/蹭过来/撒娇/叫唤(睡觉不吵醒,除非摸它)
 const dpCat=started?Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]):99;
-if (started && dpCat<3.4 && c.state!=='sleep'){
+if(c.fleeT>0)c.fleeT-=dt;
+if (started && dpCat<3.4 && c.state!=='sleep' && !(c.fleeT>0)){
 const want=Math.atan2(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
 let dy=want-c.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
 c.yaw+=dy*Math.min(1,dt*5); // 转头看你
@@ -1653,14 +1766,17 @@ if (exhausted && stamina>25) exhausted=false;
 const stamEl=document.getElementById('stamina');
 document.getElementById('staminaBar').style.width=stamina+'%';
 stamEl.classList.toggle('tired',exhausted);
-const speed=riding?8.6:(crouching?1.7:(running?7.2:3.6));
+let speed=riding?8.6:(crouching?1.7:(running?7.2:3.6));
+if(crashSlowT>0){ crashSlowT-=dt; speed*=0.35; } // 撞上人/猫车速骤降
 const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
 const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
 player.pos.x += vx*dt; player.pos.z += vz*dt;
 // 边界与碰撞
 player.pos.x = THREE.MathUtils.clamp(player.pos.x,-7.6,7.6);
 player.pos.z = THREE.MathUtils.clamp(player.pos.z,-44,44);
+bikeCrashCheck(vx,vz);
 for (const ch of CHARACTERS){
+if(charObjs[ch.id]&&charObjs[ch.id].crash) continue; // 正飞着,别把玩家弹开
 const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
 const d=Math.hypot(dx,dz);
 if (d<0.85 && d>0.001){ player.pos.x=ch.pos[0]+dx/d*0.85; player.pos.z=ch.pos[1]+dz/d*0.85;}
@@ -1682,7 +1798,9 @@ const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
 // 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
 camera.position.set(player.pos.x, eyeY+bob, player.pos.z);
-camera.rotation.y=player.yaw; camera.rotation.x=player.pitch;
+camera.rotation.y=player.yaw; camera.rotation.x=player.pitch; camera.rotation.z=0;
+if(crashShakeT>0){ crashShakeT-=dt; const sh=Math.max(0,crashShakeT)*0.09;
+camera.rotation.x+=(Math.random()-0.5)*sh; camera.rotation.z=(Math.random()-0.5)*sh*0.8; }
 // 聊着聊着走远了，自动结束对话
 if (talkingTo){
 const ch=CHARACTERS.find(c=>c.id===talkingTo);
@@ -2927,8 +3045,15 @@ sunLight.target.updateMatrixWorld();
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
 // 人物走动：更新 ch.pos（对话距离/名字牌/点击判定都跟随），group 跟着平移
-const roamState=window.__noRoam? 'idle' : updateRoam(o,ch,dt);
-o.group.position.set(ch.pos[0],0.14,ch.pos[1]);
+if(o.crashCd>0)o.crashCd-=dt;
+if(o.exprResetT>0){ o.exprResetT-=dt; if(o.exprResetT<=0&&!o.crash) setExpr(ch.id,'nrm'); }
+const roamState=(window.__noRoam||o.crash)? 'idle' : updateRoam(o,ch,dt);
+if(o.crash) updateCharCrash(o,ch,dt);
+let hopY=0;
+if(o.startleT>0){ o.startleT-=dt;
+hopY=Math.sin(Math.max(0,1-o.startleT/0.5)*Math.PI)*0.22; // 吓一跳原地蹦
+if(o.startleT<=0){ setExpr(ch.id,'ann'); showCrashBubble(o,'💢',1600); o.exprResetT=2.2; } }
+o.group.position.set(ch.pos[0],0.14+(o.crashY||0)+hopY,ch.pos[1]);
 // Y 轴 billboard；立绘走动时轻微上下浮动+左右摇模拟步伐（幅度小，不飘）
 o.plane.rotation.y=Math.atan2(camera.position.x-ch.pos[0], camera.position.z-ch.pos[1]);
 if (roamState==='walk' && !(o.model&&prefs.charMode!=='sprite')){
@@ -3099,11 +3224,11 @@ if (o.model){
    o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,0.14+ch.height+0.25,ch.pos[1]+Math.cos(fy)*1.6); }
  // 非平常表情时切待机作底子叠立绘情绪姿势（说话手势会把姿势搅乱）；平常表情照常说话手势
  if (!window.__forceAnim) playModelAnim(o,
-   talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
+   o.crash? 'idle' : talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
    : roamState==='walk'? 'walk' : 'idle');
 }
 // 名字牌投影
-projV.set(ch.pos[0], 0.14+ch.height+(SPRITE_MODE==='local'?0.24:0.02), ch.pos[1]).project(camera);
+projV.set(ch.pos[0], 0.14+(o.crashY||0)+ch.height+(SPRITE_MODE==='local'?0.24:0.02), ch.pos[1]).project(camera);
 const behind=projV.z>1;
 o.plate.style.opacity=behind?0:1;
 o.plate.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
@@ -3116,7 +3241,7 @@ o.bubble.classList.remove('on');
 if (o.bubbleExpr==='sur' && o.emoExpr==='sur') o.emoExpr='nrm';
 }
 if (o.bubble.classList.contains('on')){
-projV.set(ch.pos[0],0.14+ch.height+0.34,ch.pos[1]).project(camera);
+projV.set(ch.pos[0],0.14+(o.crashY||0)+ch.height+0.34,ch.pos[1]).project(camera);
 o.bubble.style.opacity=projV.z>1?0:1;
 o.bubble.style.left=((projV.x*0.5+0.5)*innerWidth+42)+'px';
 o.bubble.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
@@ -3146,4 +3271,4 @@ get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
 get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;},
 get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;},
-askAI, parseTurnJSON, validateTurnLang, langMatches, detectLang, histories};
+bikeCrashCheck, setRiding:v=>{riding=!!v;}, askAI, parseTurnJSON, validateTurnLang, langMatches, detectLang, histories};
