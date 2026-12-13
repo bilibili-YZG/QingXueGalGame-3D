@@ -1007,11 +1007,14 @@ bike.group.rotation.z=Math.sin(performance.now()*0.008)*0.012; // 骑行轻晃
 }
 
 /* ================= 街道猫咪:橘猫 + 豆皮(布偶猫,模型待用户传 doupi.glb) ================= */
-function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift){
-  // yawOff:模型自身朝向与移动方向的偏差(实测头骨相对胯骨:橘猫约-19°/豆皮约-71°,不补就横着走头歪着)
-  // lift:动画姿势脚骨低于地面(实测橘猫约0.10/豆皮约0.25,不抬脚陷地里)
+function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
+  // yawOff:身体轴线(头-胯)与移动方向的偏差(橘猫-19°/豆皮-71°),整猫转 yawOff 让身体朝前;
+  // 但模型脸本来就朝模型前方,整猫转完脸就歪向侧面(豆皮歪71°),所以再把头颈骨反转 -yawOff(见 updateOneCat)
+  // lift/liftByClip:各动画蒙皮最低点不同(实测:走路脚低、趴睡整身抬高,豆皮趴睡比走路高0.14),
+  // 用同一个 lift 不是走路陷地就是趴着悬空,必须分姿势高度,切换时平滑过渡
   const c={id,name,group:new THREE.Group(),pos,state:'idle',t:3+Math.random()*4,target:null,yaw:0,
-    mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,yawOff:yawOff||0,lift:lift||0,baseY:0,
+    mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,yawOff:yawOff||0,lift:lift||0,
+    liftByClip:liftByClip||{},baseY:0,neckBones:[],headFix:-(yawOff||0),headFixCur:0,
     aff:+(localStorage.getItem(affKey)||0),affKey};
   c.heart=new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(128,128,g=>{g.font='92px serif';g.textAlign='center';g.fillText('💗',64,96);}),transparent:true,opacity:0,depthWrite:false}));
   c.heart.scale.set(0.42,0.42,1); scene.add(c.heart);
@@ -1030,6 +1033,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift){
     m.position.y=c.baseY+c.lift; // 抬到脚掌贴地,别陷进地面
     m.rotation.y=c.yaw+c.yawOff;
     c.group.add(m); c.model=m;
+    c.neckBones=['neck1','neck2','head'].map(n=>m.getObjectByName(n)).filter(Boolean);
     c.mixer=new THREE.AnimationMixer(m);
     for (const clip of gltf.animations) c.actions[clip.name]=c.mixer.clipAction(clip);
     c.ready=true; c.group.visible=true; catPlay(c,'cat_idle');
@@ -1037,8 +1041,10 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift){
   },undefined,err=>console.warn(name+'模型未到/加载失败(预留逻辑)',modelUrl));
   return c;
 }
-const cat=makeCat('cat','小猫',[5.2,6.5],'assets/models/cat.glb','xyl3d_cat_aff',19*Math.PI/180,0.10);
-const doupi=makeCat('doupi','豆皮',[-5.2,-4.5],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.25);
+const cat=makeCat('cat','小猫',[5.2,6.5],'assets/models/cat.glb','xyl3d_cat_aff',19*Math.PI/180,0.11,
+  {Walking:0.11,Running:0.105,cat_idle:0.105,cat_idle1:0.115,cat_sajiao:0.10,cat_shuijiao:0.066});
+const doupi=makeCat('doupi','豆皮',[-5.2,-4.5],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
+  {Walking:0.28,Running:0.27,cat_idle:0.26,cat_sajiao:0.255,cat_shuijiao:0.137});
 const cats=[cat,doupi];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
 function nearestCat(maxDist){
@@ -1074,6 +1080,25 @@ c.pos[1]=THREE.MathUtils.clamp(c.pos[1],-34,34);
 function updateOneCat(c,dt){
 if (!c.ready) return;
 c.mixer.update(dt);
+// 分姿势高度:目标 lift 按当前动画,平滑过渡(走路不陷/趴睡不悬)
+if (c.model){
+const targetY=c.baseY+(c.liftByClip[c.cur]??c.lift);
+c.model.position.y+=(targetY-c.model.position.y)*Math.min(1,dt*4);
+}
+// 头正朝前:头颈骨反转 -yawOff 分摊到 neck1/neck2/head(世界Y轴),抵消整猫转角把脸转歪;
+// 趴睡姿势头已贴地朝侧面,不叠加(平滑收回),免得扭脖子。动画每帧覆盖头颈四元数,叠加不累积
+const fixTarget=c.cur==='cat_shuijiao'?0:c.headFix;
+c.headFixCur+=(fixTarget-c.headFixCur)*Math.min(1,dt*4);
+if (c.neckBones.length&&Math.abs(c.headFixCur)>0.001){
+const part=c.headFixCur/c.neckBones.length;
+for (const bone of c.neckBones){
+c.model.updateMatrixWorld(true);
+const parentQ=new THREE.Quaternion(); bone.parent.getWorldQuaternion(parentQ);
+const worldQ=new THREE.Quaternion(); bone.getWorldQuaternion(worldQ);
+const rotQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),part);
+bone.quaternion.copy(parentQ.invert().multiply(rotQ.multiply(worldQ)));
+}
+}
 if (c.heartT>0){ c.heartT-=dt; c.heart.position.set(c.pos[0],0.75+(1.6-c.heartT)*0.25,c.pos[1]);
 c.heart.material.opacity=Math.min(1,c.heartT); } else c.heart.material.opacity=0;
 // 主角走近:看你/蹭过来/撒娇/叫唤(睡觉不吵醒,除非摸它)
