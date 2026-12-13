@@ -6,8 +6,8 @@
 <title>学院路物语 3D 预览版</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{width:100vw;height:100dvh;min-height:100dvh;overflow:hidden;overscroll-behavior:none;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
-  #scene{position:fixed;left:0;top:0;width:100vw;height:100dvh;touch-action:none}
+  html,body{width:100%;height:100%;height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;overflow:hidden;overscroll-behavior:none;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
+  #scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
   #scene canvas{width:100%!important;height:100%!important;touch-action:none}
   body:not(.started) #topBtns,body:not(.started) #affPanel{display:none}
   canvas{display:block}
@@ -133,8 +133,13 @@
   .optBtn{background:rgba(24,16,48,.88);border:1px solid rgba(200,170,255,.6);color:#f2eaff;border-radius:12px;padding:14px 20px;font-size:16px;cursor:pointer;text-align:center;transition:all .15s;backdrop-filter:blur(6px)}
   .optBtn:hover{background:rgba(123,79,208,.9);transform:scale(1.03);border-color:#d9c6ff}
   /* 开始遮罩 */
-  #startMask{position:fixed;left:0;top:0;width:100vw;height:100dvh;min-height:100dvh;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 65%,rgba(90,50,140,.35),rgba(10,6,24,.82) 75%);text-align:center;padding:20px;overflow-y:auto}
+  #startMask{position:fixed;inset:0;width:100%;height:100%;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 65%,rgba(90,50,140,.35),rgba(10,6,24,.82) 75%);text-align:center;padding:20px;overflow-y:auto}
   #startMask>*{flex:none;max-width:94vw}
+  #startMask>*:first-child{margin-top:auto}
+  #startMask>*:last-child{margin-bottom:auto}
+  #loadStat{margin-top:14px;font-size:13px;color:#ffd9a0}
+  #loadStat:empty{display:none}
+  #btnStart:disabled{opacity:.55;cursor:wait;transform:none}
   #startMask h1{font-size:clamp(34px,7vw,58px);letter-spacing:8px;text-shadow:0 4px 24px rgba(160,107,224,.8);font-weight:800}
   #startMask .sub{margin-top:8px;color:#ffd9a0;letter-spacing:6px;font-size:clamp(13px,2.5vw,17px)}
   #startMask .how{width:min(820px,94vw);margin-top:26px;line-height:2;color:#e8dcff;font-size:15px;background:rgba(20,12,40,.55);border:1px solid rgba(200,170,255,.3);border-radius:14px;padding:14px 30px}
@@ -298,8 +303,9 @@
     走近人物按 <b>E</b> 对话 · 摸猫/坐下/售货机/摇树/进店买礼物也按 <b>E</b>（看底部提示）· <b>F</b> 喂小猫香肠<br>
     移动端：左下摇杆移动，拖动屏幕转视角；右下大按钮是<b>互动键</b>（靠近人物/小猫/售货机/自行车等会亮起变字，点它对话/摸猫/买饮料/上车），旁边<b>香肠键</b>喂猫（骑车时变铃铛），上方跳/跑/蹲；对话时右下<b>下一句</b>按钮推进台词
   </div>
-  <button id="btnStart">开 始 漫 步</button>
+  <button id="btnStart" disabled>加 载 中 …</button>
   <button id="btnStartFullscreen">⛶ 全屏游玩</button>
+  <div id="loadStat">正在加载街道与模型…</div>
   <div class="note">展示版本 · 每一句话都由 AI 生成，进入前需填入自己的 API Key</div>
 </div>
 
@@ -511,8 +517,23 @@ if (innerHeight>innerWidth) document.getElementById('rotateMask').style.display=
 addEventListener('resize',function(){document.getElementById('rotateMask').style.display=innerHeight>innerWidth?'flex':'none';});
 </script>
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+{"imports":{"three":"./js/vendor/three.module.min.js","three/addons/":"./js/vendor/addons/"}}
 </script>
-<script type="module" src="js/main.js?v=20261213r"></script>
+<script>
+// 加载看门狗:模块(本地 three+main.js)起来前开始按钮禁用并明说状态,超时给刷新入口,不装死
+(function(){
+var btn=document.getElementById('btnStart'),stat=document.getElementById('loadStat'),t0=Date.now();
+var iv=setInterval(function(){
+  if(window.__game){clearInterval(iv);btn.disabled=false;btn.textContent='开 始 漫 步';stat.textContent='';return;}
+  var s=Math.round((Date.now()-t0)/1000);
+  if(s>=15){stat.innerHTML='加载超时（'+s+' 秒），网络或缓存可能卡住了。<a href="#" onclick="location.reload();return false" style="color:#ffd9a0">点这里刷新重试</a>';}
+  else if(s>=5){stat.textContent='还在加载…（'+s+' 秒）模型较多，稍等一下';}
+},500);
+addEventListener('error',function(e){
+  if(!window.__game&&stat)stat.textContent='加载出错：'+(e.message||'脚本错误')+'，请刷新重试';
+},true);
+})();
+</script>
+<script type="module" src="js/main.js?v=20261213chrome2"></script>
 </body>
 </html>
