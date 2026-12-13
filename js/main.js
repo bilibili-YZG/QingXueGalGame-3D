@@ -260,6 +260,8 @@ const DYN_I18N={
 };
 Object.assign(S2T,{'恶':'惡','复':'複','锁':'鎖','满':'滿','围':'圍','买':'買','枪':'槍','捡':'撿','伤':'傷','吓':'嚇','举':'舉','脸':'臉','开':'開','摇':'搖','卖':'賣','机':'機','当':'當','饮':'飲','装':'裝','习':'習','摆':'擺','画':'畫','随':'隨','页':'頁','这':'這','儿':'兒','语':'語','换':'換','显':'顯','轮':'輪','试':'試','听':'聽','浏':'瀏','览':'覽','拦':'攔','败':'敗','蹭':'蹭','掌':'掌','叼':'叼','喷':'噴','围':'圍','殴':'毆','横':'橫','锁':'鎖','败':'敗','败':'敗','载':'載','模':'模','型':'型','键':'鍵','盘':'盤','单':'單','击':'擊','续':'續','离':'離','开':'開','馈':'饋','赠':'贈','礼':'禮','选':'選','进':'進','书':'書','店':'店','奶':'奶','茶':'茶','面':'面','包':'包','房':'房','文':'文','具':'具','花':'花','便':'便','利':'利','馆':'館','镜':'鏡','宠':'寵','条':'條','乐':'樂','热':'熱','汤':'湯','雏':'雛','菊':'菊','钢':'鋼','笔':'筆','珍':'珍','珠':'珠'});
 Object.assign(DYN_I18N,{
+'🔫 点右下开枪按钮开枪，拖屏瞄准':['🔫 右下の撃つボタンで発砲、ドラッグで照準','🔫 Tap the Fire button bottom-right, drag to aim','🔫 오른쪽 아래 발사 버튼을 탭하고 드래그로 조준','🔫 Touche Tirer en bas à droite, glisse pour viser','🔫 Feuern-Button unten rechts tippen, ziehen zum Zielen','🔫 Toca Disparar abajo a la derecha, arrastra para apuntar','🔫 Нажми «Огонь» справа внизу, веди для прицела'],
+'开枪':['撃つ','Fire','발사','Tirer','Feuern','Disparar','Огонь'],
 '人物':['キャラ','Characters','인물','Personnages','Figuren','Personajes','Персонажи'],
 '动物':['動物','Animals','동물','Animaux','Tiere','Animales','Животные'],
 '点互动键对话':['インタラクトボタンで会話','Tap Interact to talk','상호작용 버튼으로 대화','Touche Interagir pour parler','Interagieren tippen zum Reden','Toca Interactuar para hablar','Нажми действие, чтобы говорить'],
@@ -2883,8 +2885,12 @@ gunCrosshair.textContent='＋';
 gunCrosshair.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:rgba(255,255,255,.75);font-size:18px;pointer-events:none;display:none;z-index:5;text-shadow:0 0 4px #000';
 document.body.appendChild(gunCrosshair);
 const pointerLocked=()=>document.pointerLockElement===renderer.domElement;
-document.addEventListener('pointerlockchange',()=>{
-gunCrosshair.style.display=pointerLocked()?'block':'none';});
+// 手机开枪按钮:装备手枪时右下动作区上方出现,点它开枪(拖屏转视角不误触);准心装备枪就显示,不再只限鼠标锁定
+const btnFire=document.createElement('button');
+btnFire.style.cssText='position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(248px + env(safe-area-inset-bottom));z-index:26;width:66px;height:66px;border-radius:50%;border:2px solid rgba(255,150,120,.8);background:rgba(120,24,32,.72);color:#ffe9e4;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(5px);touch-action:none;-webkit-user-select:none;user-select:none;display:none';
+document.body.appendChild(btnFire);
+btnFire.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation();
+if (started&&!talkingTo&&equipped==='gun'&&hasGun()) shootGun(); });
 function lockPointer(){
 if (isCoarsePointer || !started || talkingTo) return;
 if (document.getElementById('settingsMask').style.display==='flex') return;
@@ -3190,6 +3196,7 @@ toast(k==='gun'?'🔫 还没有手枪…商店有卖，街道角落好像也藏�
 k==='sausage'?'🌭 背包里没香肠了，去商店买':k==='drink'?'🥤 背包里没饮料，售货机买一罐':'🎁 背包里没礼物，去店里买');
 return; }
 equipped=k; localStorage.setItem('xyl3d_equipped',k);
+if (k==='gun'&&IS_TOUCH) toast('🔫 点右下开枪按钮开枪，拖屏瞄准');
 playSfx('click',0.6,1.2); renderEquipBar();
 }
 function cycleEquip(){
@@ -3307,6 +3314,13 @@ vmSausage.visible=equipped==='sausage'&&bagItems.sausage>0;
 vmDrink.visible=equipped==='drink'&&bagItems.drink>0;
 vmGift.visible=equipped==='gift'&&equipCount('gift')>0;
 vmGroup.visible=started&&(vmGun.visible||vmSausage.visible||vmDrink.visible||vmGift.visible);
+// 准心:装备手枪就显示(手机没鼠标锁定也要有);开枪按钮只手机显示
+const gunOut=started&&equipped==='gun'&&hasGun();
+const chDisp=gunOut&&!talkingTo?'block':'none';
+if (gunCrosshair.style.display!==chDisp) gunCrosshair.style.display=chDisp;
+const fireDisp=gunOut&&IS_TOUCH&&!talkingTo?'block':'none';
+if (btnFire.style.display!==fireDisp){ btnFire.style.display=fireDisp;
+btnFire.innerHTML='🔫<br>'+dynT('开枪'); }
 if (gunRaiseT>0) gunRaiseT-=dt;
 if (gunRecoilT>0) gunRecoilT=Math.max(0,gunRecoilT-dt*7);
 const raise=gunRaiseT>0?1:0;
