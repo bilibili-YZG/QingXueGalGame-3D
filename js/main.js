@@ -180,8 +180,8 @@ function s2t(str){ return String(str).split('').map(c=>S2T[c]||c).join(''); }
 function t(zh){ const lang=langOf(prefs.textLang); if (lang==='zh') return zh;
 if (lang==='zh-Hant') return s2t(zh);
 if (UI_I18N2[lang] && UI_I18N2[lang][zh]) return UI_I18N2[lang][zh];
-const e=UI_I18N[zh]; if (!e) return zh;
 if (typeof DYN_I18N!=='undefined' && DYN_I18N[zh]) return DYN_I18N[zh][{ja:0,en:1,ko:2,fr:3,de:4,es:5,ru:6}[lang]]||zh;
+const e=UI_I18N[zh]; if (!e) return zh;
 return {ja:e[0],en:e[1],ko:e[2]}[lang]||e[1]; }
 /* 动态提醒/提示文本翻译（toast、互动提示、体力类提醒等）：模板 {0}{1} 为名字/数字占位。
    顺序 [ja,en,ko,fr,de,es,ru]；繁体走 s2t。静态界面漏译项也补在这里，t() 一并查。 */
@@ -213,6 +213,8 @@ const DYN_I18N={
 '💫 她倒在地上起不来，没法说话…':['💫 彼女は倒れて起き上がれない、話せない…','💫 She is down and cannot get up or talk…','💫 그녀는 쓰러져 일어나지 못해 말할 수 없어요…','💫 Elle est au sol, incapable de se relever ou de parler…','💫 Sie liegt am Boden und kann nicht aufstehen oder reden…','💫 Está en el suelo, no puede levantarse ni hablar…','💫 Она лежит и не может встать или говорить…'],
 '先填好 API Key 才能和她们对话':['API Keyを入れてから彼女たちと話そう','Fill in your API Key first to talk with them','API Key를 먼저 입력해야 대화할 수 있어요','Entre d’abord ta clé API pour leur parler','Trag zuerst deinen API-Key ein, um mit ihnen zu reden','Introduce primero tu clave API para hablar con ellas','Сначала введи API-ключ, чтобы говорить с ними'],
 'API Key 还没填，填好才能开始':['API Keyが未入力、入れてから開始','API Key is empty; fill it in to start','API Key가 비어 있어요, 입력해야 시작해요','Clé API vide, entre-la pour commencer','API-Key leer, eintragen zum Starten','Clave API vacía, introdúcela para empezar','API-ключ пуст, введи его, чтобы начать'],
+'走近人物，点互动键或点她对话':['キャラに近づいて、インタラクトボタンか彼女をタップして会話','Walk up to a character, tap Interact or tap her to talk','캐릭터에게 다가가 상호작용 버튼이나 그녀를 탭해 대화하세요','Approche-toi d’un personnage, touche Interagir ou touche-la pour parler','Geh zu einer Figur, tippe Interagieren oder sie an zum Reden','Acércate a un personaje, toca Interactuar o tócala para hablar','Подойди к персонажу, нажми действие или на неё, чтобы говорить'],
+'走近人物，按 E 或点她对话':['キャラに近づいて、Eか彼女をクリックして会話','Walk up to a character, press E or click her to talk','캐릭터에게 다가가 E를 누르거나 그녀를 클릭해 대화하세요','Approche-toi d’un personnage, appuie sur E ou clique sur elle pour parler','Geh zu einer Figur, drücke E oder klicke sie an zum Reden','Acércate a un personaje, pulsa E o haz clic en ella para hablar','Подойди к персонажу, нажми E или кликни по ней, чтобы говорить'],
 'AI 已接入，走近她们聊聊吧':['AI接続完了、近づいて話そう','AI connected, walk up and chat with them','AI 연결 완료, 다가가서 이야기해요','IA connectée, approche-toi et discute','KI verbunden, geh hin und plaudere','IA conectada, acércate y conversa','ИИ подключён, подойди и пообщайся'],
 '走近人物/小猫/售货机等再点互动':['キャラ/猫/自販機などに近づいてからインタラクト','Move near a character, cat, vending machine, etc., then tap Interact','캐릭터/고양이/자판기 등에 다가가서 상호작용을 탭하세요','Approche-toi d’un personnage, chat, distributeur, etc., puis touche Interagir','Geh zu Figur, Katze, Automat usw., dann Interagieren tippen','Acércate a un personaje, gato, máquina, etc., y toca Interactuar','Подойди к персонажу, кошке, автомату и т.д., затем нажми действие'],
 '全屏失败，请用浏览器菜单或手动旋转设备':['フルスクリーン失敗、ブラウザメニューか手動で回転して','Fullscreen failed; use the browser menu or rotate manually','전체화면 실패, 브라우저 메뉴나 수동 회전을 이용하세요','Plein écran impossible, utilise le menu du navigateur ou tourne manuellement','Vollbild fehlgeschlagen, Browsermenü nutzen oder manuell drehen','Pantalla completa falló, usa el menú del navegador o gira manualmente','Полный экран не удался, используй меню браузера или поверни вручную'],
@@ -339,6 +341,11 @@ inp.placeholder=lang==='zh'?orig:lang==='zh-Hant'?s2t(orig)
 :(UI_PH2[lang]&&UI_PH2[lang][orig])?UI_PH2[lang][orig]
 :(UI_PLACEHOLDERS[orig]?UI_PLACEHOLDERS[orig][{ja:0,en:1,ko:2}[lang]]||UI_PLACEHOLDERS[orig][1]:orig);
 });
+// 开始/全屏按钮文案是加载后动态改的,不走静态文本节点,切语言时单独同步
+const _bs=document.getElementById('btnStart');
+if (_bs && !_bs.disabled) _bs.textContent=t('开 始 漫 步');
+const _bf=document.getElementById('btnStartFullscreen');
+if (_bf) _bf.textContent=(document.fullscreenElement||document.webkitFullscreenElement)?dynT('退出全屏'):t('⛶ 全屏游玩');
 }
 applyUILang();
 /* 语言校验：按文字系统粗判一句话到底是哪种语言（假名=日语/谚文=韩语/拉丁字母占优=英语/汉字=中文）。
@@ -2905,6 +2912,7 @@ if (e.code==='KeyF' && started && !e.repeat) useEquipped();
 if (started && !e.repeat && ['Digit1','Digit2','Digit3','Digit4','Digit5'].includes(e.code))
 equipItem(['hand','gun','sausage','drink','gift'][+e.code.slice(-1)-1]);
 if (e.code==='KeyQ' && started && !e.repeat) cycleEquip();
+if (e.code==='KeyH' && started && !e.repeat) toggleAff();
 if (e.code==='Escape' && talkingTo) closeDialog();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
@@ -3658,6 +3666,16 @@ closeDialog(); toast(`你走开了，${ch.name}目送你离开…`);
 }
 
 /* ================= 好感度面板 ================= */
+// 展开/收起:默认收起成小条不挡视野,点标题或按 H 切换,记住上次状态
+let affOpen=lsRaw('xyl3d_affOpen')==='1';
+function applyAffOpen(){
+const p=document.getElementById('affPanel'); if(!p) return;
+p.classList.toggle('collapsed',!affOpen);
+const a=document.getElementById('affArrow'); if(a) a.textContent=affOpen?'▾':'▸';
+}
+function toggleAff(){ affOpen=!affOpen; lsSet('xyl3d_affOpen',affOpen?'1':'0'); applyAffOpen(); playSfx('click',0.6); }
+document.getElementById('affToggle')?.addEventListener('click',toggleAff);
+applyAffOpen();
 function renderAff(changedId, delta){
 const rows=document.getElementById('affRows');
 rows.innerHTML='';
@@ -4823,7 +4841,7 @@ function syncFullscreenBtn(){
 if (!FS_OK){ fsBtn.textContent=dynT('全屏（此浏览器不支持）'); fsBtn.disabled=true; fsBtn.style.opacity=.45; return; }
 fsBtn.textContent=dynT(isFullscreen()?'退出全屏':'进入全屏');
 const sm=document.getElementById('btnStartFullscreen');
-if (sm) sm.textContent=isFullscreen()?'退出全屏':'⛶ 全屏游玩';
+if (sm) sm.textContent=isFullscreen()?dynT('退出全屏'):t('⛶ 全屏游玩');
 }
 async function toggleFullscreen(){
 try{

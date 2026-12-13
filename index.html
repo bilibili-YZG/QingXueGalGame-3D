@@ -9,7 +9,7 @@
   html,body{width:100%;height:100%;height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;overflow:hidden;overscroll-behavior:none;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
   #scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
   #scene canvas{width:100%!important;height:100%!important;touch-action:none}
-  body:not(.started) #topBtns,body:not(.started) #affPanel,body:not(.started) #guiltPanel{display:none}
+  body:not(.started) #topBtns,body:not(.started) #affPanel,body:not(.started) #guiltPanel,body:not(.started) .nameplate{display:none!important}
   canvas{display:block}
   /* 人物名字牌 */
   .nameplate{position:fixed;transform:translate(-50%,-100%);width:max-content;white-space:nowrap;pointer-events:none;text-align:center;z-index:5;transition:opacity .18s}
@@ -18,8 +18,12 @@
   .nameplate.near .tip{display:inline-block}
   @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
   /* 好感面板 */
-  #affPanel{position:fixed;top:12px;right:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px);width:214px}
-  #affPanel h4{font-size:12px;letter-spacing:3px;color:#d9c6ff;margin-bottom:6px;font-weight:600}
+  #affPanel{position:fixed;top:12px;right:12px;z-index:20;background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px);width:214px;max-height:calc(100dvh - 24px);overflow-y:auto;transition:width .2s,padding .2s}
+  #affPanel h4{font-size:12px;letter-spacing:3px;color:#d9c6ff;margin-bottom:6px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;-webkit-tap-highlight-color:transparent}
+  #affArrow{letter-spacing:0;font-size:11px;color:#b9a3e6;flex:none}
+  #affPanel.collapsed{width:auto;padding:7px 12px;border-radius:999px}
+  #affPanel.collapsed h4{margin-bottom:0}
+  #affPanel.collapsed #affRows{display:none}
   .affRow{display:flex;align-items:center;gap:7px;font-size:13px;padding:2px 0;position:relative}
   .affRow .dot{width:9px;height:9px;border-radius:50%;flex:none}
   .affRow .who{width:52px}
@@ -150,8 +154,8 @@
   #loadStat{margin-top:14px;font-size:13px;color:#ffd9a0}
   #loadStat:empty{display:none}
   #btnStart:disabled{opacity:.55;cursor:wait;transform:none}
-  #startMask h1{font-size:clamp(34px,7vw,58px);letter-spacing:8px;text-shadow:0 4px 24px rgba(160,107,224,.8);font-weight:800}
-  #startMask .sub{margin-top:8px;color:#ffd9a0;letter-spacing:6px;font-size:clamp(13px,2.5vw,17px)}
+  #startMask h1{font-size:clamp(26px,6vw,58px);letter-spacing:clamp(1px,.8vw,8px);text-shadow:0 4px 24px rgba(160,107,224,.8);font-weight:800;text-align:center;line-height:1.25;overflow-wrap:break-word;padding:0 8px}
+  #startMask .sub{margin-top:8px;color:#ffd9a0;letter-spacing:clamp(1px,.6vw,6px);font-size:clamp(12px,2.5vw,17px);text-align:center;overflow-wrap:break-word;padding:0 8px}
   #startMask .how{width:min(820px,94vw);margin-top:26px;line-height:2;color:#e8dcff;font-size:15px;background:rgba(20,12,40,.55);border:1px solid rgba(200,170,255,.3);border-radius:14px;padding:14px 30px}
   #btnStart{margin-top:30px;background:linear-gradient(90deg,#7b4fd0,#c05fd0);border:none;color:#fff;font-size:19px;font-weight:700;letter-spacing:4px;border-radius:999px;padding:14px 56px;cursor:pointer;box-shadow:0 8px 30px rgba(160,80,220,.5);transition:transform .15s}
   #btnStart:hover{transform:scale(1.05)}
@@ -226,7 +230,7 @@
     .optBtn{padding:16px 18px;font-size:16px}
     #joy{bottom:calc(222px + env(safe-area-inset-bottom));left:18px;width:112px;height:112px}
     #startMask{justify-content:center;overflow-y:auto;padding:16px 12px}
-    #startMask h1{font-size:clamp(30px,9vw,42px);letter-spacing:5px}
+    #startMask h1{font-size:clamp(24px,6.5vw,42px);letter-spacing:2px}
     #startMask .how{margin-top:16px}
     #btnStart{margin-top:20px}
     #startMask .how{font-size:13.5px;padding:12px 16px;line-height:1.9}
@@ -244,13 +248,13 @@
     #dlgInput{padding:6px 11px}
     .dlgBtn{padding:6px 13px}
     #dialog.pos-top{top:calc(46px + env(safe-area-inset-top))}
-    #startMask{padding:10px 16px}
-    #startMask h1{font-size:34px}
-    #startMask .sub{margin-top:2px}
-    #startMask .how{margin-top:10px;padding:8px 18px;font-size:12.5px;line-height:1.65}
-    #btnStart{margin-top:12px;padding:10px 42px;font-size:17px}
-    #btnStartFullscreen{margin-top:8px;padding:7px 22px}
-    #startMask .note{margin-top:8px}
+    #startMask{padding:8px 16px}
+    #startMask h1{font-size:clamp(20px,3.6vw,30px);letter-spacing:1px}
+    #startMask .sub{margin-top:2px;font-size:12px}
+    #startMask .how{margin-top:8px;padding:6px 16px;font-size:11.5px;line-height:1.5}
+    #btnStart{margin-top:10px;padding:8px 38px;font-size:16px}
+    #btnStartFullscreen{margin-top:6px;padding:6px 20px;font-size:13px}
+    #startMask .note{margin-top:6px;font-size:11px}
   }
   .affRow .who{flex-shrink:0;white-space:nowrap}
   #dlgInput{min-width:0} #dlgBar{min-width:0} #dlgBar .dlgBtn{flex-shrink:0;white-space:nowrap}
@@ -287,8 +291,8 @@
   <button id="btnInteract">互动</button>
 </div>
 
-<div id="affPanel">
-  <h4>💗 好感度</h4>
+<div id="affPanel" class="collapsed">
+  <h4 id="affToggle" title="展开/收起好感度（H）"><span>💗 好感度</span><span id="affArrow">▸</span></h4>
   <div id="affRows"></div>
 </div>
 <div id="guiltPanel"></div>
@@ -549,7 +553,8 @@ addEventListener('resize',function(){document.getElementById('rotateMask').style
 (function(){
 var btn=document.getElementById('btnStart'),stat=document.getElementById('loadStat'),t0=Date.now();
 var iv=setInterval(function(){
-  if(window.__game){clearInterval(iv);btn.disabled=false;btn.textContent='开 始 漫 步';stat.textContent='';return;}
+  if(window.__game){clearInterval(iv);btn.disabled=false;var L='zh';try{L=(JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}').textLang)||'zh';}catch(e){}
+  btn.textContent={'zh':'开 始 漫 步','zh-Hant':'開 始 漫 步',ja:'散歩を始める',en:'Start Strolling',ko:'산책 시작',fr:'Commencer la balade',de:'Spaziergang starten',es:'Empezar el paseo',ru:'Начать прогулку'}[L]||'开 始 漫 步';stat.textContent='';return;}
   var s=Math.round((Date.now()-t0)/1000);
   if(s>=15){stat.innerHTML='加载超时（'+s+' 秒），网络或缓存可能卡住了。<a href="#" onclick="location.reload();return false" style="color:#ffd9a0">点这里刷新重试</a>';}
   else if(s>=5){stat.textContent='还在加载…（'+s+' 秒）模型较多，稍等一下';}
@@ -559,6 +564,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261213z7"></script>
+<script type="module" src="js/main.js?v=20261213z8"></script>
 </body>
 </html>
