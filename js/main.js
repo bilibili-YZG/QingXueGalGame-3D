@@ -1007,7 +1007,7 @@ bike.group.rotation.z=Math.sin(performance.now()*0.008)*0.012; // 骑行轻晃
 }
 
 /* ================= 街道猫咪:橘猫 + 豆皮(布偶猫,模型待用户传 doupi.glb) ================= */
-function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
+function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip,opts={}){
   // yawOff:身体轴线(头-胯)与移动方向的偏差(橘猫-19°/豆皮-71°),整猫转 yawOff 让身体朝前;
   // 但模型脸本来就朝模型前方,整猫转完脸就歪向侧面(豆皮歪71°),所以再把头颈骨反转 -yawOff(见 updateOneCat)
   // lift/liftByClip:各动画蒙皮最低点不同(实测:走路脚低、趴睡整身抬高,豆皮趴睡比走路高0.14),
@@ -1015,11 +1015,11 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
   const c={id,name,group:new THREE.Group(),pos,state:'idle',t:3+Math.random()*4,target:null,yaw:0,
     mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,yawOff:yawOff||0,lift:lift||0,
     liftByClip:liftByClip||{},baseY:0,neckBones:[],headFix:-(yawOff||0),headFixCur:0,
-    aff:+(localStorage.getItem(affKey)||0),affKey};
+    aff:+(localStorage.getItem(affKey)||0),affKey,emoji:opts.emoji||'🐱',sound:opts.sound||'cat',height:opts.height||0.34,speedMul:opts.speedMul||1,color:opts.color||'#f0a35e'};
   c.heart=new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(128,128,g=>{g.font='92px serif';g.textAlign='center';g.fillText('💗',64,96);}),transparent:true,opacity:0,depthWrite:false}));
   c.heart.scale.set(0.42,0.42,1); scene.add(c.heart);
   c.group.position.set(pos[0],0.14,pos[1]); c.group.visible=false; scene.add(c.group);
-  const blob=new THREE.Mesh(new THREE.CircleGeometry(0.34,24),
+  const blob=new THREE.Mesh(new THREE.CircleGeometry(c.height,24),
     new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
   blob.rotation.x=-Math.PI/2; blob.position.y=0.015; c.group.add(blob);
   gltfLoader.load(modelUrl,gltf=>{
@@ -1027,7 +1027,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
     m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
     const box=new THREE.Box3().setFromObject(m);
     const size=box.getSize(new THREE.Vector3());
-    const sc=0.34/Math.max(size.y,0.001);
+    const sc=c.height/Math.max(size.y,0.001);
     m.scale.setScalar(sc);
     c.baseY=-box.min.y*sc+0.015;
     m.position.y=c.baseY+c.lift; // 抬到脚掌贴地,别陷进地面
@@ -1037,7 +1037,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
     c.mixer=new THREE.AnimationMixer(m);
     for (const clip of gltf.animations) c.actions[clip.name]=c.mixer.clipAction(clip);
     c.ready=true; c.group.visible=true; catPlay(c,'cat_idle');
-    if (id==='cat') window.__catReady=true; else window.__doupiReady=true;
+    window['__'+id+'Ready']=true;
   },undefined,err=>console.warn(name+'模型未到/加载失败(预留逻辑)',modelUrl));
   return c;
 }
@@ -1045,7 +1045,9 @@ const cat=makeCat('cat','小猫',[5.9,13],'assets/models/cat.glb','xyl3d_cat_aff
   {Walking:0.11,Running:0.105,cat_idle:0.105,cat_idle1:0.115,cat_sajiao:0.10,cat_shuijiao:0.066});
 const doupi=makeCat('doupi','豆皮',[-5.9,-9],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
   {Walking:0.28,Running:0.27,cat_idle:0.26,cat_sajiao:0.255,cat_shuijiao:0.137});
-const cats=[cat,doupi];
+const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_shiba_aff',0,0,{},
+  {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c'});
+const cats=[cat,doupi,shiba];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
 function nearestCat(maxDist){
   let best=null,bd=maxDist;
@@ -1055,6 +1057,8 @@ function nearestCat(maxDist){
   return best;
 }
 function catPlay(c,name){
+if (c.id==='shiba') name={Walking:'Walking',Running:'Running',cat_idle:'dog_idle',cat_idle1:'dog_yaoweiba',
+  cat_sajiao:'dog_dog_petting',cat_shuijiao:'dog_dog_squat'}[name]||name;
 if (!c.actions[name]){ // 豆皮等新模型动画名兜底:按关键词匹配
   const keys={Walking:['walk'],cat_idle:['idle','sit','stand'],cat_idle1:['idle1','idle','sit'],
     cat_sajiao:['sajiao','stretch','lazy','roll'],cat_shuijiao:['shuijiao','sleep','lie','rest']}[name]||[];
@@ -1110,10 +1114,10 @@ c.yaw+=dy*Math.min(1,dt*5); // 转头看你
 c.meowT-=dt;
 if (dpCat>0.95 && c.state!=='pet' && c.state!=='feed'){
 c.state='come'; catPlay(c,'Walking');
-c.pos[0]+=Math.sin(c.yaw)*0.85*dt; c.pos[1]+=Math.cos(c.yaw)*0.85*dt; // 蹭过来
+c.pos[0]+=Math.sin(c.yaw)*0.85*c.speedMul*dt; c.pos[1]+=Math.cos(c.yaw)*0.85*c.speedMul*dt; // 蹭过来
 } else if (c.state==='come'){ c.state='sajiao'; c.t=3; catPlay(c,'cat_sajiao');
-playSfx('cat',0.8,1.05); }
-if (c.meowT<=0 && dpCat<2.2){ c.meowT=4+Math.random()*5; playSfx('cat',0.55,0.98+Math.random()*0.15); }
+playSfx(c.sound,0.8,1.05); }
+if (c.meowT<=0 && dpCat<2.2){ c.meowT=4+Math.random()*5; playSfx(c.sound,0.55,0.98+Math.random()*0.15); }
 catAvoid(c); c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]);
 if (c.model) c.model.rotation.y=c.yaw+c.yawOff; // 头正朝移动方向
 if (c.state==='pet'||c.state==='feed'){ c.t-=dt; if(c.t<=0){c.state='sajiao';c.t=3;catPlay(c,'cat_sajiao');} }
@@ -1126,7 +1130,7 @@ if (d<0.2){ c.state='idle'; c.t=2+Math.random()*5; catPlay(c,Math.random()<0.5?'
 else{
 const want=Math.atan2(dx,dz); let dy=want-c.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
 c.yaw+=dy*Math.min(1,dt*4);
-const sp=0.55*Math.max(0.3,Math.cos(dy));
+const sp=0.55*c.speedMul*Math.max(0.3,Math.cos(dy));
 c.pos[0]+=Math.sin(c.yaw)*sp*dt; c.pos[1]+=Math.cos(c.yaw)*sp*dt;
 }
 } else if (c.t<=0){
@@ -1139,11 +1143,100 @@ catPlay(c,'Walking'); c.t=20;
 else if (roll<0.63){ c.state='sajiao'; catPlay(c,'cat_sajiao'); c.t=3+Math.random()*3; }
 else if (roll<0.76){ c.state='meow'; catPlay(c,'cat_idle1'); c.t=2+Math.random()*2;
 const dp=Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
-if (started&&dp<18) playSfx('cat',Math.max(0.12,0.85-dp*0.04),0.95+Math.random()*0.12);
+if (started&&dp<18) playSfx(c.sound,Math.max(0.12,0.85-dp*0.04),0.95+Math.random()*0.12);
 } else { c.state='idle'; catPlay(c,Math.random()<0.5?'cat_idle':'cat_idle1'); c.t=3+Math.random()*7; }
 }
 catAvoid(c); c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]);
 if (c.model) c.model.rotation.y=c.yaw+c.yawOff; // 头正朝移动方向
+}
+
+/* ================= 白鸽:静态模型手动拆翅膀绑骨骼(身体/左翅/右翅三段,翅膀绕身体轴拍动) ================= */
+const pigeons=[]; let pigeonReady=false;
+function splitPigeon(src){
+  // 按三角形重心 x 分三段:|x|<=0.2 身体,两侧翅膀;翅膀段几何平移到枢轴原点,group 旋转即拍翅
+  const g=src.geometry.index?src.geometry.toNonIndexed():src.geometry;
+  const pos=g.attributes.position, parts={body:[],left:[],right:[]};
+  const attrs=Object.keys(g.attributes);
+  for (let i=0;i<pos.count;i+=3){
+    const cx=(pos.getX(i)+pos.getX(i+1)+pos.getX(i+2))/3;
+    const part=cx<-0.2?'left':cx>0.2?'right':'body';
+    for (const a of attrs){ const at=g.attributes[a];
+      for (let v=0;v<3;v++) for (let k=0;k<at.itemSize;k++) parts[part].push({a,val:at.array[(i+v)*at.itemSize+k]}); }
+  }
+  const out={};
+  for (const part of ['body','left','right']){
+    const geo=new THREE.BufferGeometry(); const byAttr={};
+    for (const item of parts[part]) (byAttr[item.a]=byAttr[item.a]||[]).push(item.val);
+    for (const a of attrs) geo.setAttribute(a,new THREE.BufferAttribute(new Float32Array(byAttr[a]),g.attributes[a].itemSize));
+    const pivotX=part==='left'?-0.2:part==='right'?0.2:0;
+    if (pivotX) geo.translate(-pivotX,0,0);
+    const mesh=new THREE.Mesh(geo,src.material); mesh.castShadow=true;
+    const grp=new THREE.Group(); grp.position.x=pivotX; grp.add(mesh); out[part]=grp;
+  }
+  return out;
+}
+gltfLoader.load('assets/models/pigeon.glb',gltf=>{
+  let src=null; gltf.scene.traverse(n=>{ if(n.isMesh&&!src) src=n; });
+  if (!src) return;
+  const box=new THREE.Box3().setFromObject(gltf.scene), size=box.getSize(new THREE.Vector3());
+  const sc=0.34/Math.max(size.y,0.001);
+  const spots=[[5.2,6],[6.1,4.6],[-5.4,-3],[-6.2,-4.4],[5.6,-14]];
+  for (let i=0;i<spots.length;i++){
+    const parts=splitPigeon(src);
+    const inner=new THREE.Group(); inner.add(parts.body,parts.left,parts.right);
+    inner.scale.setScalar(sc); inner.position.y=-box.min.y*sc;
+    const group=new THREE.Group(); group.add(inner);
+    const blob=new THREE.Mesh(new THREE.CircleGeometry(0.22,20),
+      new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.3,depthWrite:false}));
+    blob.rotation.x=-Math.PI/2; blob.position.y=0.015; group.add(blob);
+    const pg={group,inner,left:parts.left,right:parts.right,blob,pos:[...spots[i]],yaw:Math.random()*6.28,
+      state:'peck',t:2+Math.random()*4,flyT:0,baseY:inner.position.y,from:null,to:null,phase:Math.random()*6.28};
+    group.position.set(pg.pos[0],0.14,pg.pos[1]); scene.add(group); pigeons.push(pg);
+  }
+  pigeonReady=true; window.__pigeonReady=true;
+},undefined,err=>console.warn('白鸽模型加载失败',err));
+function updatePigeons(dt,t){
+  for (const pg of pigeons){
+    const dp=started?Math.hypot(player.pos.x-pg.pos[0],player.pos.z-pg.pos[1]):99;
+    if (pg.state!=='fly'&&dp<2.1){ // 人走近惊飞,盘旋一圈落到别处
+      pg.state='fly'; pg.flyT=0; pg.from=[pg.pos[0],0.14,pg.pos[1]];
+      const side=Math.random()<0.5?-1:1;
+      pg.to=[side*(4.8+Math.random()*1.6),0.14,THREE.MathUtils.clamp(pg.pos[1]+(Math.random()*2-1)*16,-30,30)];
+      playSfx('dialog',0.25,1.6);
+    }
+    if (pg.state==='fly'){
+      pg.flyT+=dt/3.2; const k=Math.min(1,pg.flyT), e=k*k*(3-2*k);
+      const x=pg.from[0]+(pg.to[0]-pg.from[0])*e+Math.sin(k*Math.PI*2+pg.phase)*1.2;
+      const z=pg.from[2]+(pg.to[2]-pg.from[2])*e;
+      const y=0.14+Math.sin(k*Math.PI)*3.4;
+      pg.yaw=Math.atan2(x-pg.pos[0],z-pg.pos[1]); pg.pos[0]=x; pg.pos[1]=z;
+      pg.group.position.set(x,y,z);
+      const flap=Math.sin(t*22+pg.phase)*0.85;
+      pg.left.rotation.z=flap; pg.right.rotation.z=-flap;
+      pg.inner.rotation.x=-0.25*Math.sin(k*Math.PI);
+      pg.blob.material.opacity=0.3*(1-Math.sin(k*Math.PI)*0.7);
+      if (k>=1){ pg.state='peck'; pg.t=3+Math.random()*4; pg.group.position.y=0.14;
+        pg.left.rotation.z=pg.right.rotation.z=0; pg.inner.rotation.x=0; pg.blob.material.opacity=0.3; }
+    } else {
+      pg.t-=dt;
+      if (pg.t<=0){ pg.state=Math.random()<0.55?'peck':'walk'; pg.t=2+Math.random()*4;
+        if (pg.state==='walk') pg.yaw=Math.random()*6.28; }
+      if (pg.state==='walk'){
+        pg.pos[0]+=Math.sin(pg.yaw)*0.32*dt; pg.pos[1]+=Math.cos(pg.yaw)*0.32*dt;
+        pg.pos[0]=THREE.MathUtils.clamp(pg.pos[0],-7.4,7.4);
+        pg.pos[1]=THREE.MathUtils.clamp(pg.pos[1],-40,40);
+        pg.inner.position.y=pg.baseY+Math.abs(Math.sin(t*9+pg.phase))*0.012; // 走路小颠
+        pg.inner.rotation.x=Math.sin(t*9+pg.phase)*0.06; // 点头
+      } else { // 啄食
+        const peck=Math.max(0,Math.sin(t*3.2+pg.phase));
+        pg.inner.rotation.x=peck*peck*0.5;
+      }
+      const fold=Math.sin(t*1.7+pg.phase)*0.04;
+      pg.left.rotation.z=fold; pg.right.rotation.z=-fold;
+      pg.group.position.set(pg.pos[0],Math.abs(pg.pos[0])>4?0.14:0,pg.pos[1]);
+    }
+    pg.group.rotation.y=pg.yaw;
+  }
 }
 function updateCat(dt){ for (const c of cats) updateOneCat(c,dt); }
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
@@ -1433,9 +1526,9 @@ tree:'🌸<br>摇树',lamp:'💡<br>路灯',shop:'🎁<br>进店',bike:'🚲<br>
 let lastBtnState='';
 function updateTouchBtns(it){
 const feedReady=riding||!!nearestCat(2.6);
-const state=(it?it.kind+(it.kind==='sit'&&sitting?'-stand':''):'none')+'|'+(riding?'bell':feedReady?'feed':'dim');
+const state=(it?it.kind+(it.cat?it.cat.id:'')+(it.kind==='sit'&&sitting?'-stand':''):'none')+'|'+(riding?'bell':feedReady?'feed':'dim');
 if (state===lastBtnState) return; lastBtnState=state; // 只在变化时写DOM
-btnInteract.innerHTML=it?(it.kind==='sit'&&sitting?'🧍<br>站起':INTERACT_BTN_LABEL[it.kind]||'互动'):'互动';
+btnInteract.innerHTML=it?(it.kind==='cat'?`${it.cat.emoji}<br>摸${it.cat.name}`:it.kind==='sit'&&sitting?'🧍<br>站起':INTERACT_BTN_LABEL[it.kind]||'互动'):'互动';
 btnInteract.classList.toggle('ready',!!it);
 btnFeedCat.innerHTML=riding?'🔔<br>铃铛':'🌭<br>香肠';
 btnFeedCat.classList.toggle('ready',feedReady);
@@ -1454,17 +1547,17 @@ function petCat(c){
 c=c||nearestCat(2.6)||cat;
 c.state='pet'; c.t=2.6; catPlay(c,'cat_sajiao'); c.heartT=1.6;
 c.aff++; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
-playSfx('cat',0.9,1.12); setTimeout(()=>playSfx('cat',0.6,1.25),500);
-toast(`🐱 你摸了摸${c.name}，它蹭你的手心，好感 ${c.aff}`);
+playSfx(c.sound,0.9,1.12); setTimeout(()=>playSfx(c.sound,0.6,1.25),500);
+toast(`${c.emoji} 你摸了摸${c.name}，它蹭你的手心，好感 ${c.aff}`);
 }
 function feedCat(){
 if (!started||talkingTo||feedState) return;
 const c=nearestCat(2.6);
-if (!c){ toast('走近小猫再喂香肠吧'); return; }
+if (!c){ toast('走近小动物再喂香肠吧'); return; }
 feedState={id:c.id,cat:c,t0:performance.now()}; c.state='feed'; c.t=3.2; catPlay(c,'cat_idle1'); c.heartT=1.6;
 c.aff+=2; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
 [700,1250,1800].forEach(ms=>setTimeout(()=>playSfx('chew',0.8,1.15+Math.random()*0.2),ms));
-toast(`🌭 ${c.name}叼走香肠吃得呼噜呼噜，好感 ${c.aff}`);
+toast(`🌭 ${c.name}叼走香肠吃得香喷喷，好感 ${c.aff}`);
 }
 function doInteract(){
 const it=nearestInteract(); if(!it) return;
@@ -1619,7 +1712,7 @@ rows.appendChild(row);
 }
 for (const c of cats){
 const crow=document.createElement('div'); crow.className='affRow';
-crow.innerHTML=`<span class="dot" style="background:${c.id==='doupi'?'#c9b8e8':'#f0a35e'}"></span><span class="who">${c.name}</span><span>🐱</span><span class="bar"><i style="width:${Math.min(100,c.aff*4)}%"></i></span><span class="val">${c.aff}</span>`;
+crow.innerHTML=`<span class="dot" style="background:${c.color}"></span><span class="who">${c.name}</span><span>${c.emoji}</span><span class="bar"><i style="width:${Math.min(100,c.aff*4)}%"></i></span><span class="val">${c.aff}</span>`;
 rows.appendChild(crow); }
 }
 function addAff(id, delta){
@@ -2826,7 +2919,7 @@ if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
-updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt); updateBike(); updateInteractTip(); updateInteractAnims(dt);
+updatePrecip(dt,t); updateParticles(dt,t); updateCat(dt); updatePigeons(dt,t); updateBike(); updateInteractTip(); updateInteractAnims(dt);
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
@@ -3046,7 +3139,7 @@ syncViewport();
 window.__game={player, camera, frameDialog, aff, prefs, openDialog, closeDialog, setExpr, charObjs, playModelAnim, applyCharMode, applyEnv, playTurn, emoPoseFor,
 start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
-get profile(){return profile;}, systemPrompt, cat, doupi, cats, petCat, feedCat, nearestCat, doInteract, nearestInteract, get catAff(){return cat.aff;}, get doupiAff(){return doupi.aff;}, get sitting(){return sitting;}, get gift(){return gift;}, shopSpots, treeGroups, lampSpots,
+get profile(){return profile;}, systemPrompt, cat, doupi, shiba, cats, pigeons, petCat, feedCat, nearestCat, doInteract, nearestInteract, get catAff(){return cat.aff;}, get doupiAff(){return doupi.aff;}, get shibaAff(){return shiba.aff;}, get sitting(){return sitting;}, get gift(){return gift;}, shopSpots, treeGroups, lampSpots,
 get viewMode(){return viewMode;}, tryJump,
 get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
