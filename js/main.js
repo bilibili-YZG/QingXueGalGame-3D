@@ -432,8 +432,50 @@ document.getElementById('scene').appendChild(renderer.domElement);
 Object.defineProperty(window,'__perf',{configurable:true,get(){const r=renderer.info.render,m=renderer.info.memory;return{calls:r.calls,triangles:r.triangles,geometries:m.geometries,textures:m.textures,programs:renderer.info.programs?.length,dpr:renderer.getPixelRatio()};}});
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xa8749c, 50, 140);
+scene.fog = new THREE.Fog(0xc791bd, 34, 125);
 const camera = new THREE.PerspectiveCamera(66, innerWidth/innerHeight, 0.1, 300);
+// ===== 二次元动漫渲染(GPT第9批):三档赛璐璐分段光照+人物rim/假描边+饱和,零后期 =====
+const animePatched=new WeakSet();
+function patchAnimeMaterial(m,character=false){
+ if(!m||!m.isMeshStandardMaterial||animePatched.has(m)) return;
+ if(m.transparent&&m.opacity<0.95) return;
+ const chunk=THREE.ShaderChunk.lights_physical_pars_fragment;
+ const target=/vec3\s+irradiance\s*=\s*dotNL\s*\*\s*directLight\.color\s*;/;
+ if(!chunk||!target.test(chunk)) return;
+ animePatched.add(m);
+ const oldCompile=m.onBeforeCompile, oldKey=m.customProgramCacheKey();
+ m.onBeforeCompile=function(shader,renderer){
+  oldCompile.call(this,shader,renderer);
+  const animeChunk=chunk.replace(target,`
+   float animeBand=0.20+0.38*smoothstep(0.20,0.28,dotNL)+0.42*smoothstep(0.60,0.70,dotNL);
+   animeBand*=smoothstep(0.0,0.10,dotNL);
+   float animeNL=mix(dotNL,animeBand,${character?'0.86':'0.62'});
+   vec3 irradiance=animeNL*directLight.color;`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',animeChunk);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+   ${character?`float animeNV=max(dot(normalize(normal),normalize(vViewPosition)),0.0);
+   float animeRim=1.0-smoothstep(0.12,0.38,animeNV);
+   float animeEdge=1.0-smoothstep(0.035,0.14,animeNV);
+   outgoingLight+=vec3(0.105,0.075,0.145)*animeRim*(1.0-animeEdge);
+   outgoingLight*=1.0-animeEdge*0.28;`:''}
+   float animeLum=dot(outgoingLight,vec3(0.2126,0.7152,0.0722));
+   outgoingLight=max(mix(vec3(animeLum),outgoingLight,${character?'1.045':'1.10'}),vec3(0.0));
+   #include <opaque_fragment>`);
+ };
+ m.customProgramCacheKey=()=>oldKey+(character?'|anime-char-v1':'|anime-env-v1');
+ m.needsUpdate=true;
+}
+function applyAnimeWorld(root){
+ root.traverse(n=>{ if(!n.isMesh||n.isSkinnedMesh) return;
+  const mats=Array.isArray(n.material)?n.material:[n.material];
+  for(const m of mats){ if(!m||!m.isMeshStandardMaterial||m.transparent||m.emissiveMap) continue;
+   if(m.emissive&&m.emissive.getHex()!==0) continue;
+   if((m.metalness??0)<0.35){ m.roughness=Math.max(m.roughness??1,0.90); m.metalness=0; }
+   patchAnimeMaterial(m,false); } });
+}
+// 异步模型陆续加载:前20秒每2秒扫一遍补上,之后停
+let _animeSweeps=0; const _animeTimer=setInterval(()=>{ applyAnimeWorld(scene); if(++_animeSweeps>=10) clearInterval(_animeTimer); },2000);
+
 
 // 天空（渐变穹顶，颜色随昼夜切换，见 applyEnv）
 let skyMat, sunDisc, sunGlow, moonDisc, moonGlow;
@@ -879,10 +921,10 @@ const charObjs = {}; // 提前声明：applyEnv 首次调用时就要遍历（�
 // ① emissiveMap=贴图本身轻微自发光（像立绘一样保底亮度）② color 乘 >1 提亮
 // ③ 每人一盏跟随补光打正面（位置在 tick 里按朝向更新）。按时段分档，夜晚不过曝。
 const MODEL_BRIGHT = {
-colorMul:1.18, roughnessMax:0.85,
-emissive:{ dusk:0.42, day:0.28, night:0.36 },
-fill:{ dusk:5.5, day:2.5, night:4.5 }, // 补光强度（距离 7、衰减 2，贴身约 1.6m 处打正面）
-fillColor:0xffe6d0,
+colorMul:1.08, roughnessMax:0.96,
+emissive:{ dusk:0.32, day:0.20, night:0.32 },
+fill:{ dusk:4.0, day:1.8, night:3.6 }, // 补光强度（距离 7、衰减 2，贴身约 1.6m 处打正面）
+fillColor:0xffe4ec,
 };
 const modelMats=[];   // 已加载模型的材质（applyEnv 统一调 emissiveIntensity）
 const modelFills=[];  // {light,o} 每人补光
@@ -895,15 +937,15 @@ for (const f of modelFills) f.light.intensity=fl;
 }
 const ENV_PRESETS={
 dusk:{ top:[0.16,0.14,0.38], mid:[0.55,0.32,0.55], low:[1.0,0.55,0.35],
-fog:0xa8749c, fogNear:50, fogFar:140, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.28,
+fog:0xc791bd, fogNear:34, fogFar:125, hemiSky:0xdcc2ff, hemiGround:0x6a4a5e, hemiInt:1.28,
 sun:0xffc08a, sunInt:2.1, sunPos:[-25,26,-40], disc:0xffc98a, discOp:.95, discPos:[-38,13,-150],
 glow:0xff9a5c, glowOp:.28, lamp:0.88 }, // 黄昏路灯就亮起来(旧0.55太暗)
 day:{ top:[0.22,0.48,0.88], mid:[0.52,0.72,0.94], low:[0.84,0.90,0.96],
-fog:0xbcd3e8, fogNear:60, fogFar:170, hemiSky:0xeaf4ff, hemiGround:0x8a7a6a, hemiInt:1.65,
+fog:0xc6c9ef, fogNear:42, fogFar:155, hemiSky:0xeaf4ff, hemiGround:0x8a7a6a, hemiInt:1.65,
 sun:0xfff2d8, sunInt:2.7, sunPos:[20,42,-25], disc:0xfff6da, discOp:.95, discPos:[45,72,-140],
 glow:0xfff0c0, glowOp:.18, lamp:0 },
 night:{ top:[0.015,0.025,0.09], mid:[0.05,0.07,0.20], low:[0.13,0.10,0.26],
-fog:0x14142a, fogNear:34, fogFar:115, hemiSky:0x8fa3ff, hemiGround:0x2a2438, hemiInt:0.55,
+fog:0x625782, fogNear:28, fogFar:112, hemiSky:0x8fa3ff, hemiGround:0x2a2438, hemiInt:0.55,
 sun:0xafc4ff, sunInt:0.5, sunPos:[18,34,-30], disc:0xe8eeff, discOp:.92, discPos:[42,58,-145],
 glow:0x9db4ff, glowOp:.16, lamp:1 },
 };
@@ -1353,7 +1395,7 @@ if (n.isMesh){ n.castShadow=true; n.receiveShadow=true; n.frustumCulled=false;
    if (m.color) m.color.setRGB(MODEL_BRIGHT.colorMul,MODEL_BRIGHT.colorMul,MODEL_BRIGHT.colorMul);
    if ('roughness' in m) m.roughness=Math.min(m.roughness??1,MODEL_BRIGHT.roughnessMax);
    if ('metalness' in m) m.metalness=0;
-   modelMats.push(m); }
+   patchAnimeMaterial(m,true); modelMats.push(m); }
 }
 if (n.name.endsWith('Hips')) o.hipsRestY=n.position.y;
 if (n.name.endsWith('LeftFoot')) o.footL=n;
@@ -2530,10 +2572,11 @@ if (c.model) c.model.rotation.y=c.yaw+c.yawOff; // 头正朝移动方向
 if (c.state==='pet'||c.state==='feed'){ c.t-=dt; if(c.t<=0){c.state='sajiao';c.t=3;catPlay(c,'cat_sajiao');} }
 return;
 }
+if(c.state==='come'){ c.state='idle'; c.target=null; c.t=1+Math.random()*2; catPlay(c,'cat_idle'); }
 c.t-=dt;
 if (c.state==='walk'&&c.target){
 const dx=c.target[0]-c.pos[0],dz=c.target[1]-c.pos[1],d=Math.hypot(dx,dz);
-if (d<0.2){ c.state='idle'; c.t=2+Math.random()*5; catPlay(c,Math.random()<0.5?'cat_idle':'cat_idle1'); }
+if (d<0.2||c.t<=0){ c.target=null; c.state='idle'; c.t=2+Math.random()*5; catPlay(c,Math.random()<0.5?'cat_idle':'cat_idle1'); }
 else{
 const want=Math.atan2(dx,dz); let dy=want-c.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
 c.yaw+=dy*Math.min(1,dt*4); catSteer(c,dt);
@@ -3875,7 +3918,7 @@ setExpr(id,'hap'); // 开心表情+面部面片
 addAff(id,2);
 pushLog(profile.name,'（喂'+ch.name+'吃了一根香肠）');
 toast('🌭 喂'+ch.name+'吃香肠，好感+2');
-[700,1250,1800].forEach(ms=>setTimeout(()=>playSfx('chew',0.9,0.9+Math.random()*0.25),ms));
+const _feedId=id; [700,1250,1800].forEach(ms=>setTimeout(()=>{ if(talkingTo===_feedId) playSfx('chew',0.9,0.9+Math.random()*0.25); },ms));
 setTimeout(()=>{ // 嚼完再让 AI 回应，喂食事件进上下文
 if (talkingTo===id && !busy)
 askAI(id,'（玩家刚刚喂你吃了一根香肠，你开心地嚼着，嘴里还有吃的。自然地回应这一口，带点被投喂的反应）');
