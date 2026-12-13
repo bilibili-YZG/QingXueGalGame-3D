@@ -37,7 +37,7 @@ const histories = { znyx:[], cyjg:[], ljy:[], ctrx:[], zjm:[]}; // 每人对话�
 // 罪恶值:撞人/撞动物涨,慢慢降;满100全员+动物围殴,打死黑屏结算重置。被撞记录进对话上下文(谁/何时/好感变化)
 let guilt=0; try{ const g=JSON.parse(localStorage.getItem('xyl3d_guilt')||'null');
 if(g&&isFinite(g.v)) guilt=Math.max(0,Math.min(100,g.v-Math.floor((Date.now()-(g.t||Date.now()))/60000)));}catch(e){}
-let crashLog=[]; try{ crashLog=JSON.parse(localStorage.getItem('xyl3d_crashlog')||'[]')||[];}catch(e){}
+let crashLog=(()=>{const v=lsJSON('xyl3d_crashlog',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r==='object'&&typeof r.name==='string').slice(-30):[];})();
 let mobActive=false, mobT=0, mobHitT=0;
 function saveGuilt(){ if(resetting) return; try{ localStorage.setItem('xyl3d_guilt',JSON.stringify({v:Math.round(guilt*10)/10,t:Date.now()}));
 localStorage.setItem('xyl3d_crashlog',JSON.stringify(crashLog.slice(-30)));}catch(e){}}
@@ -274,18 +274,16 @@ if (langOf(prefs.textLang)!==oldTextLang || langOf(prefs.voiceLang)!==oldVoiceLa
 toast('语言已切换：显示 '+LANGS[langOf(prefs.textLang)].name+' / 语音 '+LANGS[langOf(prefs.voiceLang)].name+'，下一轮对话生效');
 }
 // 自动存档恢复：对话上下文 / 剧情记录 / 位置视角
-try{ const h=JSON.parse(localStorage.getItem('xyl3d_hist')||'null');
-if (h) for (const k in histories) if (Array.isArray(h[k])) histories[k]=h[k].slice(-30); }catch(e){}
-let logEntries=[]; try{ logEntries=JSON.parse(localStorage.getItem('xyl3d_log')||'[]')||[]; }catch(e){}
-const savedPos=(()=>{ try{return JSON.parse(localStorage.getItem('xyl3d_pos')||'null')}catch(e){return null} })();
+try{ const h=lsObj('xyl3d_hist');
+for (const k in histories) if (Array.isArray(h[k])) histories[k]=h[k].filter(m=>m&&typeof m==='object'&&typeof m.content==='string').slice(-30); }catch(e){}
+let logEntries=(()=>{const v=lsJSON('xyl3d_log',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r==='object'&&typeof r.text==='string').slice(-300):[];})();
+const savedPos=(()=>{ const p=lsObj('xyl3d_pos'); return [p.x,p.z,p.yaw,p.pitch].every(Number.isFinite)?{x:p.x,z:p.z,yaw:p.yaw,pitch:Math.max(-1.5,Math.min(1.5,p.pitch))}:null; })();
 function saveState(){
 if (resetting) return;
-try{
-localStorage.setItem('xyl3d_hist',JSON.stringify(histories));
-localStorage.setItem('xyl3d_log',JSON.stringify(logEntries.slice(-300)));
-if (typeof player!=='undefined') localStorage.setItem('xyl3d_pos',
-JSON.stringify({x:player.pos.x,z:player.pos.z,yaw:player.yaw,pitch:player.pitch}));
-}catch(e){}
+lsSet('xyl3d_hist',JSON.stringify(histories));
+lsSet('xyl3d_log',JSON.stringify(logEntries.slice(-300)));
+if (typeof player!=='undefined'&&[player.pos.x,player.pos.z,player.yaw,player.pitch].every(Number.isFinite))
+lsSet('xyl3d_pos',JSON.stringify({x:player.pos.x,z:player.pos.z,yaw:player.yaw,pitch:player.pitch}));
 }
 function pushLog(who,text){
 logEntries.push({who,text,t:Date.now()});
@@ -313,7 +311,7 @@ skyMat = new THREE.ShaderMaterial({
 side: THREE.BackSide, depthWrite:false, fog:false,
 uniforms:{ uTop:{value:new THREE.Color(0.16,0.14,0.38)},
 uMid:{value:new THREE.Color(0.55,0.32,0.55)}, uLow:{value:new THREE.Color(1.0,0.55,0.35)} },
-vertexShader:'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+vertexShader:'varying vec3 vP; void main(){ vP=position; vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0); gl_Position=clip.xyww; }',
 fragmentShader:`varying vec3 vP; uniform vec3 uTop,uMid,uLow;
 void main(){
 float h = normalize(vP).y;
@@ -321,7 +319,7 @@ vec3 c = h>0.25? mix(uMid,uTop,smoothstep(0.25,0.75,h)): mix(uLow,uMid,smoothste
 gl_FragColor=vec4(c,1.0);
 }`
 });
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(220,24,16), skyMat));
+const skyDome=new THREE.Mesh(new THREE.SphereGeometry(220,32,20),skyMat); skyDome.frustumCulled=false; skyDome.renderOrder=-100; scene.add(skyDome);
 // 太阳/月亮贴图:日轮(白黄芯+橙边+柔光冕+淡光芒)/月牙(带陨石坑,挖出弯月)/各自光晕,随昼夜流逝走弧线(applyEnv)
 const sunTex=canvasTex(256,256,(g)=>{
 let gr=g.createRadialGradient(128,128,10,128,128,126);
@@ -643,10 +641,13 @@ scene.add(pl); lampLights.push(pl);
 // 雨雪粒子（Points 循环下落，范围覆盖整条街道）
 function makePrecip(count,size,color,opacity){
 const pos=new Float32Array(count*3);
-for (let i=0;i<count;i++){ pos[i*3]=(Math.random()-.5)*24; pos[i*3+1]=Math.random()*15; pos[i*3+2]=(Math.random()-.5)*104; }
+for (let i=0;i<count;i++){ pos[i*3]=(Math.random()-.5)*24; pos[i*3+1]=Math.random()*15; pos[i*3+2]=(Math.random()-.5)*124+7; } // z覆盖-55..69含广场
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
-const pts=new THREE.Points(geo,new THREE.PointsMaterial({size,color,transparent:true,opacity,depthWrite:false}));
+const pmat=new THREE.PointsMaterial({size,color,transparent:true,opacity,depthWrite:false});
+pmat.onBeforeCompile=sh=>{ sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>',
+'vec2 puv=gl_PointCoord-vec2(0.5); float pr=length(puv); if(pr>0.5) discard; diffuseColor.a*=1.0-smoothstep(0.22,0.5,pr);\n#include <alphatest_fragment>'); };
+const pts=new THREE.Points(geo,pmat);
 pts.visible=false; pts.frustumCulled=false; scene.add(pts);
 return pts;
 }
@@ -832,14 +833,14 @@ return [A[1]+(B[1]-A[1])*e,A[2]+(B[2]-A[2])*e,A[3]+(B[3]-A[3])*e]; } }
 return keys[0].slice(1); };
 const sunPosNow=celPos(SUN_KEYS), moonPosNow=celPos(MOON_KEYS);
 const duskK=(blend.a==='dusk'?1-k:0)+(blend.b==='dusk'?k:0);
-sunDisc.position.set(...sunPosNow); sunDisc.lookAt(camera.position);
+sunDisc.position.set(...sunPosNow).add(camera.position); sunDisc.lookAt(camera.position);
 sunDisc.material.opacity=(wet?0.3:1)*Math.max(0,1-nightK*1.15); // 入夜沉下淡出
-sunGlow.position.set(sunPosNow[0],sunPosNow[1],sunPosNow[2]-3); sunGlow.lookAt(camera.position);
+sunGlow.position.set(sunPosNow[0]*1.018,sunPosNow[1]*1.018,sunPosNow[2]*1.018).add(camera.position); sunGlow.quaternion.copy(sunDisc.quaternion);
 LC(sunGlow.material.color,pa.glow,pb.glow);
 sunGlow.material.opacity=(wet?0.25:1)*Math.max(0,1-nightK)*(0.30+duskK*0.34); // 黄昏光晕最盛
-moonDisc.position.set(...moonPosNow); moonDisc.lookAt(camera.position);
+moonDisc.position.set(...moonPosNow).add(camera.position); moonDisc.lookAt(camera.position);
 moonDisc.material.opacity=(wet?0.3:1)*nightK; // 月牙夜里升起
-moonGlow.position.set(moonPosNow[0],moonPosNow[1],moonPosNow[2]-3); moonGlow.lookAt(camera.position);
+moonGlow.position.set(moonPosNow[0]*1.018,moonPosNow[1]*1.018,moonPosNow[2]*1.018).add(camera.position); moonGlow.quaternion.copy(moonDisc.quaternion);
 moonGlow.material.opacity=(wet?0.2:1)*nightK*0.34;
 window.__celestial=()=>({clock:envClock,sun:sunDisc.position.toArray().map(v=>+v.toFixed(1)),sunOp:+sunDisc.material.opacity.toFixed(2),moon:moonDisc.position.toArray().map(v=>+v.toFixed(1)),moonOp:+moonDisc.material.opacity.toFixed(2)});
 // 路灯随时间自动亮灭(无手动开关):白天0、黄昏0.88、夜晚1,渐变段平滑亮起/熄灭,雨雪再亮一点
@@ -864,7 +865,7 @@ function updatePrecip(dt,t){
 if (rainPts.visible){
 const a=rainPts.geometry.attributes.position;
 for (let i=0;i<a.count;i++){ let y=a.getY(i)-dt*(8.5+(i%9)); if(y<0)y=13+Math.random()*4;
-a.setY(i,y); a.setX(i,a.getX(i)+dt*1.1>10?-10:a.getX(i)+dt*1.1); }
+a.setY(i,y); a.setX(i,a.getX(i)+dt*1.1>12?-12:a.getX(i)+dt*1.1); }
 a.needsUpdate=true;
 }
 if (snowPts.visible){
@@ -904,7 +905,7 @@ scene.add(group);
 // 名字牌
 const plate = document.createElement('div');
 plate.className='nameplate';
-plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><br><span class="tip">${IS_TOUCH?'点互动键对话':'按 E 对话'}</span>`;
+plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><span class="tip">${IS_TOUCH?'点互动键对话':'按 E 对话'}</span>`;
 document.body.appendChild(plate);
 const bubble=document.createElement('div');
 bubble.className='emobubble';
@@ -1292,13 +1293,14 @@ const box=new THREE.Box3().setFromObject(proto);
 const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
 const sc=targetH/Math.max(size.y,0.001);
 for (const [x,z,ry,yb] of spots){
-const m=proto.clone(true);
+const m=new THREE.Group(); const pivot=new THREE.Group(); const innerP=proto.clone(true);
+pivot.position.set(-center.x,-box.min.y,-center.z); pivot.add(innerP); m.add(pivot);
 // 接触影贴地（真实投影之外保贴地感）
 const blob=new THREE.Mesh(new THREE.CircleGeometry(Math.max(size.x,size.z)*sc*0.62,24),
 new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
 blob.rotation.x=-Math.PI/2; blob.position.set(x,(yb??0.14)+0.015,z); scene.add(blob);
 m.scale.setScalar(sc);
-m.position.set(x-center.x*sc,(yb??0.14)-box.min.y*sc,z-center.z*sc);
+m.position.set(x,yb??0.14,z);
 m.rotation.y=ry||0;
 scene.add(m);
 if(!opts||opts.collide!==false) registerCollider(m,url); // 道具碰撞=模型占地包围盒
@@ -1315,11 +1317,9 @@ const box=new THREE.Box3().setFromObject(proto);
 const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
 const sc=targetH/Math.max(size.y,0.001), depth=size.z*sc;
 for (const [side,z,w] of spots){
-const m=new THREE.Group(); const inner=proto.clone(true);
-inner.position.set(-center.x,-box.min.y,-center.z);
-if (w) inner.scale.x=w/(size.x*sc); // 沿街向拉伸到段宽,连排无缝不重叠(本地X转后沿街)
-m.add(inner);
-m.scale.setScalar(sc);
+const m=new THREE.Group(); const pivot=new THREE.Group(); const inner=proto.clone(true);
+pivot.position.set(-center.x,-box.min.y,-center.z); pivot.add(inner); m.add(pivot);
+m.scale.set(w?w/Math.max(size.x,0.001):sc,sc,sc); // 沿街向拉伸到段宽,枢轴居中不偏位
 m.rotation.y=side<0?Math.PI/2:-Math.PI/2;
 m.position.set(side*(8.28+depth/2), 0.02, z);
 scene.add(m); (window.__buildingObjs=window.__buildingObjs||[]).push(m);
@@ -1480,11 +1480,11 @@ const inner=proto.clone(true);
 inner.position.set(-center.x,-box.min.y,-center.z);
 const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
 wrap.rotation.y=(i%2?0.6:-0.6)+(i%3)*0.15;
-g.add(wrap); registerCollider(g,'street-tree'); // 树干占地(2m以下),树冠不挡
+g.add(wrap); registerCollider(wrap,'street-tree'); // 只登记树模型,接触影不算碰撞 // 树干占地(2m以下),树冠不挡
 });
 window.__streetTreesReady=true;
 },undefined,err=>{ console.warn('街边小树模型加载失败,回退程序化绿树',err);
-groups.forEach(g=>g.add(makeSakura(3.6,true))); window.__streetTreesReady=true; });
+groups.forEach(g=>{ g.add(makeSakura(3.6,true)); const r=g.userData.r; COLLIDERS.push({minX:g.position.x-r,maxX:g.position.x+r,minZ:g.position.z-r,maxZ:g.position.z+r,label:'street-tree-fallback'}); }); window.__streetTreesReady=true; });
 }
 window.__sakuraReady=true;
 // 长椅:左侧人行道两张,靠店面朝马路(ry=PI/2 椅长沿街),可坐
@@ -1615,7 +1615,7 @@ for(let r=0;r<rows;r++){ const cw=w/4, off=(r%2)*cw/2;
 for(let c=0;c<=4;c++){ g.beginPath();g.moveTo(c*cw+off,r*rh);g.lineTo(c*cw+off,(r+1)*rh);g.stroke(); } }
 },rx,ry); }
 const stepTopTex=entranceStoneTex(7,7); stepTopTex.anisotropy=renderer.capabilities.getMaxAnisotropy();
-const stepDefs=[[14.15,0.07,0xa79ab2],[13.75,0.125,0xb3a3ba],[13.35,0.20,0xc4a9bc]];
+const stepDefs=[[14.15,0.07,0xa79ab2],[13.75,0.125,0xb3a3ba],[13.35,0.165,0xc4a9bc]]; // 最高级低于广场顶面0.18,扇形顶面不侵入广场
 for(const [sr,top,col] of stepDefs){
 const step=new THREE.Mesh(
 new THREE.CylinderGeometry(sr,sr,top+0.03,48,1,false,Math.PI-0.52,1.04),
@@ -1636,7 +1636,7 @@ const apron=new THREE.Mesh(new THREE.BoxGeometry(13.6,0.05,8.2),
 apron.position.set(0,0.0,37.6); apron.receiveShadow=true; scene.add(apron); // 顶面0.025,北缘41.7压到石阶脚下
 window.__plazaEntrance={steps:stepDefs.length,apron:true};
 // 石阶边缘粉/白小石条(虚线式收边,走路不绊视觉)
-for(const [rr,yy,col] of [[13.32,0.215,0xff9ec4],[14.12,0.085,0xf2ead8]]){
+for(const [rr,yy,col] of [[13.25,0.182,0xff9ec4],[14.05,0.087,0xf2ead8]]){
 const stripMat=new THREE.MeshStandardMaterial({color:col,roughness:.8,emissive:col,emissiveIntensity:0.12});
 for(let i=0;i<=12;i++){ const a=SOUTH-0.50+i*(1.0/12);
 const st=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.035,0.16),stripMat);
@@ -1663,7 +1663,7 @@ const pilePts=[];
 for(let i=0;i<95;i++){ const a=Math.random()*Math.PI*2; if(Math.abs(angDiff(a))<0.45) continue;
 const rr=11.7+Math.random()*0.75; pilePts.push([PLAZA.x+Math.cos(a)*rr,PLAZA_Y+0.015,PLAZA.z+Math.sin(a)*rr]); }
 for(let i=0;i<55;i++){ const a=SOUTH+(Math.random()-0.5)*1.0, rr=13.35+Math.random()*0.95;
-const yy=rr<13.55?0.215:(rr<13.95?0.14:0.085);
+const yy=rr<13.55?0.18:(rr<13.95?0.14:0.085);
 pilePts.push([PLAZA.x+Math.cos(a)*rr,yy,PLAZA.z+Math.sin(a)*rr]); }
 for(let i=0;i<65;i++){ const a=Math.random()*Math.PI*2, rr=3.25+Math.random()*2.4;
 pilePts.push([PLAZA.x+Math.cos(a)*rr,PLAZA_Y+0.015,PLAZA.z+Math.sin(a)*rr]); }
@@ -1919,7 +1919,7 @@ window.__guardTreeReady=true;
 {
 const pole=new THREE.Mesh(new THREE.CylinderGeometry(.05,.06,2.7,8),
 new THREE.MeshStandardMaterial({color:0x2e2a3a,roughness:.6,metalness:.5}));
-pole.position.set(-7.55,0.14+1.35,-44.9); // 路牌移左侧,不挡右侧保安室 pole.castShadow=true; scene.add(pole);
+pole.position.set(-7.55,0.14+1.35,-44.9); pole.castShadow=true; pole.receiveShadow=true; scene.add(pole); // 路牌移左侧,不挡右侧保安室
 const boardDefs=[['樱花广场 ↑','#8a3b5e',2.55],['学院路 · 南','#31556e',2.02]];
 for (const [txt,bg,by] of boardDefs){
 const bt=canvasTex(512,112,(g,w,h)=>{
@@ -1930,7 +1930,7 @@ g.textAlign='center'; g.textBaseline='middle'; g.fillText(txt,w/2,h/2+2);
 });
 const board=new THREE.Mesh(new THREE.PlaneGeometry(1.9,0.42),
 new THREE.MeshBasicMaterial({map:bt,side:THREE.DoubleSide}));
-board.position.set(-7.55,by,-44.9); board.rotation.y=-0.35; scene.add(board);
+board.rotation.y=-0.35; board.position.set(-7.55+Math.sin(-0.35)*0.065,by,-44.9+Math.cos(-0.35)*0.065); scene.add(board);
 }
 }
 // 地面光带:光幕脚下一条粉色光线横贯街口(马路段/人行道段分高,防共面)
@@ -1950,7 +1950,7 @@ fragmentShader:`
 uniform float uTime; varying vec2 vUv;
 void main(){
 float x=vUv.x, y=vUv.y;
-float edge=smoothstep(0.0,0.16,x)*smoothstep(1.0,0.84,x)*smoothstep(0.0,0.10,y)*smoothstep(1.0,0.62,y);
+float edge=smoothstep(0.0,0.16,x)*(1.0-smoothstep(0.84,1.0,x))*smoothstep(0.0,0.10,y)*(1.0-smoothstep(0.62,1.0,y));
 float flow=0.5+0.5*sin((x*22.0-uTime*1.6)+sin(y*7.0+uTime*0.9)*1.6);
 float flow2=0.5+0.5*sin(x*47.0+uTime*2.6+y*12.0);
 float bands=pow(flow,2.2)*0.75+pow(flow2,3.0)*0.45;
@@ -1990,8 +1990,9 @@ bike.group.rotation.y=-Math.PI/2; // 车头(花篮端,模型本地-X)朝-Z沿街
 scene.add(bike.group);
 {
 const blob=new THREE.Mesh(new THREE.CircleGeometry(0.95,24),
-new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
-blob.rotation.x=-Math.PI/2; blob.scale.set(1,0.32,1); blob.position.y=0.015; bike.group.add(blob);
+new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+blob.rotation.order='YXZ'; blob.rotation.x=-Math.PI/2; blob.scale.set(1,0.32,1);
+bike.shadow=blob; scene.add(blob);
 }
 gltfLoader.load('assets/models/bicycle.glb',gltf=>{
 const m=gltf.scene;
@@ -2032,6 +2033,9 @@ bike.group.position.set(player.pos.x,groundY(player.pos.x,player.pos.z),player.p
 bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 bike.group.rotation.z=Math.sin(performance.now()*0.008)*0.012; // 骑行轻晃
 } else bike.group.rotation.z=0.045; // 停放微靠墙倾斜
+if(bike.shadow){ bike.shadow.visible=bike.group.visible;
+bike.shadow.position.set(bike.group.position.x,bike.group.position.y+0.012,bike.group.position.z);
+bike.shadow.rotation.y=bike.group.rotation.y; }
 }
 
 /* ================= 骑车撞人/猫:快速撞飞(抛物线翻滚落地爬起),慢速推开吓一跳,轻喜剧不血腥 ================= */
@@ -2062,7 +2066,7 @@ for(const c of cats){ c.aff=Math.max(0,c.aff-2); localStorage.setItem(c.affKey,c
 renderAff(); playSfx('land',1,0.6);
 }
 function deathReset(){
-mobActive=false; guilt=0; crashLog=[]; giftBag=[]; saveGiftBag();
+mobActive=false; mobT=mobHitT=0; guilt=0; crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
 try{ localStorage.removeItem('xyl3d_gunTaken'); if(gunPickup) gunPickup.visible=true;
 for(const k in charObjs){ charObjs[k].hp=100; charObjs[k].down=false; charObjs[k].group.rotation.x=0; }
 for(const c of cats){ c.hp=50; c.down=false; if(c.group)c.group.rotation.z=0; }
@@ -2071,9 +2075,9 @@ for(const ch of CHARACTERS){ aff[ch.id]={znyx:10,cyjg:15,ljy:10,ctrx:10,zjm:10}[
 localStorage.setItem('xyl3d_aff',JSON.stringify(aff));
 for(const c of cats){ c.aff=0; c.crashCount=0; localStorage.setItem(c.affKey,0);
 try{localStorage.removeItem(c.affKey+'_crash');}catch(e){}}
-saveGuilt(); renderAff(); saveState();
 started=false; document.body.classList.remove('started');
 player.pos.set(0,1.62,16); player.yaw=0.12; player.pitch=-0.04;
+saveGuilt(); renderAff(); saveState();
 let mask=document.getElementById('deathMask');
 if(!mask){ mask=document.createElement('div'); mask.id='deathMask';
 mask.style.cssText='position:fixed;inset:0;z-index:80;background:#000;color:#e8dcff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;opacity:0;transition:opacity 1.2s';
@@ -2212,7 +2216,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip,opts={}){
   c.group.position.set(pos[0],0.14,pos[1]); c.group.visible=false; scene.add(c.group);
   const blob=new THREE.Mesh(new THREE.CircleGeometry(c.height,24),
     new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
-  blob.rotation.x=-Math.PI/2; blob.position.y=0.015; c.group.add(blob);
+  blob.rotation.x=-Math.PI/2; blob.position.set(pos[0],0.155,pos[1]); blob.visible=false; c.blobShadow=blob; scene.add(blob); // 阴影贴地,不跟身体翻滚
   gltfLoader.load(modelUrl,gltf=>{
     const m=gltf.scene;
     m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
@@ -2245,9 +2249,10 @@ const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_
   {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c',downLift:0.48});
 const cats=[cat,doupi,shiba];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
+function canInteractCat(c){ return !!(c&&c.ready&&c.group.visible&&!c.down&&!c.crash&&c.state!=='feed'&&c.state!=='pet'&&!mobActive); }
 function nearestCat(maxDist){
   let best=null,bd=maxDist;
-  for (const c of cats){ if(!c.ready) continue;
+  for (const c of cats){ if(!canInteractCat(c)) continue;
     const d=Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
     if (d<bd){ bd=d; best=c; } }
   return best;
@@ -2341,8 +2346,9 @@ const rotQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),part
 bone.quaternion.copy(parentQ.invert().multiply(rotQ.multiply(worldQ)));
 }
 }
-if (c.heartT>0){ c.heartT-=dt; c.heart.position.set(c.pos[0],0.75+(1.6-c.heartT)*0.25,c.pos[1]);
-c.heart.material.opacity=Math.min(1,c.heartT); } else c.heart.material.opacity=0;
+if (c.heartT>0){ c.heartT=Math.max(0,c.heartT-dt); const hk=1-c.heartT/1.6;
+c.heart.position.set(c.pos[0],catGroundY(c)+c.height+0.24+(1-(1-hk)*(1-hk))*0.4,c.pos[1]);
+c.heart.material.opacity=Math.min(1,hk*8,c.heartT*2.2); } else c.heart.material.opacity=0;
 // 主角走近:看你/蹭过来/撒娇/叫唤(睡觉不吵醒,除非摸它)
 const dpCat=started?Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]):99;
 if(c.fleeT>0)c.fleeT-=dt;
@@ -2454,7 +2460,7 @@ gltfLoader.load('assets/models/pigeon.glb',gltf=>{
     const group=new THREE.Group(); group.add(inner);
     const blob=new THREE.Mesh(new THREE.CircleGeometry(0.22,20),
       new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.3,depthWrite:false}));
-    blob.rotation.x=-Math.PI/2; blob.position.y=0.015; blob.frustumCulled=false; group.add(blob); group.visible=true;
+    blob.rotation.x=-Math.PI/2; blob.position.set(spots[i][0],0.192,spots[i][1]); blob.frustumCulled=false; scene.add(blob); group.visible=true; // 阴影贴广场地面,不悬空
     const pg={group,inner,left:parts.left,right:parts.right,blob,pos:[...spots[i]],yaw:Math.random()*6.28,
       state:'peck',t:2+Math.random()*4,flyT:0,baseY:inner.position.y,from:null,to:null,phase:Math.random()*6.28};
     group.position.set(pg.pos[0],0.18,pg.pos[1]); scene.add(group); pigeons.push(pg);
@@ -2463,7 +2469,7 @@ gltfLoader.load('assets/models/pigeon.glb',gltf=>{
 },undefined,err=>console.warn('白鸽模型加载失败',err));
 function updatePigeons(dt,t){
 for (const pg of pigeons){
-if(!isFinite(pg.pos[0])||!isFinite(pg.pos[1])||Math.hypot(pg.pos[0],pg.pos[1]-54)>16||(pg.state==='fly'&&pg.flyT>2)){
+if(!isFinite(pg.pos[0])||!isFinite(pg.pos[1])||(!(started&&mobActive)&&(Math.hypot(pg.pos[0],pg.pos[1]-54)>16||(pg.state==='fly'&&pg.flyT>2)))){
 pg.state='peck'; pg.t=3; pg.pos=[(Math.random()-0.5)*7,49+Math.random()*8];
 pg.group.position.set(pg.pos[0],0.18,pg.pos[1]); pg.group.visible=true;
 pg.left.rotation.z=pg.right.rotation.z=0; pg.inner.rotation.x=0;}
@@ -2473,7 +2479,7 @@ const ang=t*2.4+pg.phase, tx=player.pos.x+Math.cos(ang)*1.3, tz=player.pos.z+Mat
 pg.yaw=Math.atan2(tx-pg.pos[0],tz-pg.pos[1]); pg.pos[0]+=(tx-pg.pos[0])*Math.min(1,dt*3); pg.pos[1]+=(tz-pg.pos[1])*Math.min(1,dt*3);
 pg.group.position.set(pg.pos[0],1.15+Math.sin(t*9+pg.phase)*0.35,pg.pos[1]);
 const flap=Math.sin(t*24+pg.phase)*0.9; pg.left.rotation.z=flap; pg.right.rotation.z=-flap;
-pg.group.rotation.y=pg.yaw; continue;}
+pg.group.rotation.y=pg.yaw; syncPigeonShadow(pg); continue;}
     const dp=started?Math.hypot(player.pos.x-pg.pos[0],player.pos.z-pg.pos[1]):99;
     if (pg.state!=='fly'&&dp<2.1){ // 人走近惊飞,盘旋一圈落到别处
       pg.state='fly'; pg.flyT=0; pg.from=[pg.pos[0],0.18,pg.pos[1]];
@@ -2483,7 +2489,7 @@ pg.group.rotation.y=pg.yaw; continue;}
     }
     if (pg.state==='fly'){
       pg.flyT+=dt/3.2; const k=Math.min(1,pg.flyT), e=k*k*(3-2*k);
-      const x=pg.from[0]+(pg.to[0]-pg.from[0])*e+Math.sin(k*Math.PI*2+pg.phase)*1.2;
+      const x=pg.from[0]+(pg.to[0]-pg.from[0])*e+Math.sin(k*Math.PI*2+pg.phase)*1.2*Math.pow(Math.sin(k*Math.PI),2); // 起降横移归零不瞬移
       const z=pg.from[2]+(pg.to[2]-pg.from[2])*e;
       const y=0.18+Math.sin(k*Math.PI)*3.4;
       pg.yaw=Math.atan2(x-pg.pos[0],z-pg.pos[1]); pg.pos[0]=x; pg.pos[1]=z;
@@ -2491,9 +2497,9 @@ pg.group.rotation.y=pg.yaw; continue;}
       const flap=Math.sin(t*22+pg.phase)*0.85;
       pg.left.rotation.z=flap; pg.right.rotation.z=-flap;
       pg.inner.rotation.x=-0.25*Math.sin(k*Math.PI);
-      pg.blob.material.opacity=0.3*(1-Math.sin(k*Math.PI)*0.7);
+      
       if (k>=1){ pg.state='peck'; pg.t=3+Math.random()*4; pg.group.position.y=0.18;
-        pg.left.rotation.z=pg.right.rotation.z=0; pg.inner.rotation.x=0; pg.blob.material.opacity=0.3; }
+        pg.left.rotation.z=pg.right.rotation.z=0; pg.inner.rotation.x=0; }
     } else {
       pg.t-=dt;
       if (pg.t<=0){ pg.state=Math.random()<0.55?'peck':'walk'; pg.t=2+Math.random()*4;
@@ -2513,10 +2519,23 @@ pg.group.rotation.y=pg.yaw; continue;}
       pg.left.rotation.z=fold; pg.right.rotation.z=-fold;
       pg.group.position.set(pg.pos[0],0.18,pg.pos[1]); // 广场地面高0.18,不藏地下
     }
-    pg.group.rotation.y=pg.yaw;
+    pg.group.rotation.y=pg.yaw; syncPigeonShadow(pg);
   }
 }
-function updateCat(dt){ for (const c of cats) updateOneCat(c,dt); }
+function syncPigeonShadow(pg){ if(!pg.blob) return;
+const gy=groundY(pg.group.position.x,pg.group.position.z);
+const h=Math.max(0,pg.group.position.y-gy);
+pg.blob.visible=pg.group.visible;
+pg.blob.position.set(pg.group.position.x,gy+0.012,pg.group.position.z);
+pg.blob.material.opacity=0.30/(1+h*1.45);
+const spread=1+Math.min(h,3.5)*0.24; pg.blob.scale.set(spread,spread,1); }
+function updateCat(dt){ for (const c of cats){ updateOneCat(c,dt);
+const blob=c.blobShadow; if(!blob) continue;
+blob.visible=c.ready&&c.group.visible; if(!blob.visible) continue;
+const gy=catGroundY(c), h=Math.max(0,c.group.position.y-gy);
+blob.position.set(c.pos[0],gy+0.012,c.pos[1]);
+blob.material.opacity=0.32/(1+h*3.5);
+const spread=1+Math.min(h,1.5)*0.32; blob.scale.set(spread,spread,1); } }
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
 const viewMode='first';
 // 主角身高：男性 1.72、女性 1.62，眼高按此取（女性眼高略高于常一江眼位、低于李佳瑜，男性俯视众人）；
@@ -3184,13 +3203,14 @@ renderEquipBar();
 function nearestInteract(){
 if (!started||talkingTo) return null;
 if (riding) return {kind:'bikeOff',d:0,label:'E 下车🚲 · B 按铃铛🔔'};
+if (sitting) return {kind:'sit',x:sitting.x,z:sitting.z,d:0,label:'E 站起来'}; // 坐下后起身优先,不被旁人抢键
 const cands=[];
 const dBike=Math.hypot(player.pos.x-bike.pos[0],player.pos.z-bike.pos[1]);
 if (bike.ready&&dBike<2.4) cands.push({kind:'bike',d:dBike*0.7,label:'E 骑自行车🚲'});
 const near=nearestChar(3.4);
 if (near){ const ch=CHARACTERS.find(c=>c.id===near);
 cands.push({kind:'char',id:near,d:Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]),label:`E 和${ch.name}说话`}); }
-for (const c of cats){ if(!c.ready) continue;
+for (const c of cats){ if(!canInteractCat(c)) continue;
   const dCat=Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
   if (dCat<2.4) cands.push({kind:'cat',cat:c,d:dCat*0.8,label:`E 摸${c.name} · F 喂香肠🌭`}); }
 if (gunPickup&&gunPickup.visible){ const dGun=Math.hypot(player.pos.x-8.25,player.pos.z+17.35);
@@ -3216,7 +3236,7 @@ const INTERACT_BTN_LABEL={char:'💬<br>说话',cat:'🐱<br>摸猫',vending:'�
 tree:'🌳<br>摇树',shop:'🎁<br>进店',bike:'🚲<br>上车',bikeOff:'🚲<br>下车',study:'📚<br>翻书',gun:'🔫<br>拾取'};
 let lastBtnState='';
 function updateTouchBtns(it){
-const feedReady=riding||!!nearestCat(2.6);
+const feedReady=riding||(started&&!talkingTo&&!feedState&&bagItems.sausage>0&&!!nearestCat(2.6));
 const state=(it?it.kind+(it.cat?it.cat.id:'')+(it.kind==='sit'&&sitting?'-stand':''):'none')+'|'+(riding?'bell':feedReady?'feed':'dim');
 if (state===lastBtnState) return; lastBtnState=state; // 只在变化时写DOM
 btnInteract.innerHTML=it?(it.kind==='cat'?`${it.cat.emoji}<br>${t('摸')}${it.cat.name}`:it.kind==='sit'&&sitting?'🧍<br>'+t('站起'):t(INTERACT_BTN_LABEL[it.kind]||'互动')):t('互动');
@@ -3227,7 +3247,7 @@ btnFeedCat.classList.toggle('ready',feedReady);
 function updateInteractTip(){
 const it=nearestInteract();
 let label=it?it.label:null;
-if (label&&IS_TOUCH) label=label.replace(/^E /,'点互动键 ').replace(' · F ',' · 点香肠键 ').replace(' · B ',' · 点铃铛键 ');
+if (label&&IS_TOUCH) label=label.replace(/^E /,'').replace(' · F 喂香肠🌭',' · 🌭 喂食').replace(' · B 按铃铛🔔',' · 🔔 按铃');
 if (label!==lastTipLabel){ lastTipLabel=label; // 只在变化时写DOM,免每帧布局
 interactTip.style.display=label?'block':'none';
 if (label) interactTip.textContent=label; }
@@ -3235,7 +3255,7 @@ updateTouchBtns(it);
 window.__interact=it?it.kind:null;
 }
 function petCat(c){
-c=c||nearestCat(2.6)||cat;
+c=c||nearestCat(2.6); if(!canInteractCat(c)) return;
 c.state='pet'; c.t=2.6; catPlay(c,'cat_sajiao'); c.heartT=1.6;
 c.aff++; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
 playSfx(c.sound,0.9,1.12); setTimeout(()=>playSfx(c.sound,0.6,1.25),500); if(c.sound==='cat') sfxPurr();
@@ -3355,28 +3375,32 @@ let speed=riding?8.6:(crouching?1.7:(running?7.2:3.6));
 if(crashSlowT>0){ crashSlowT-=dt; speed*=0.35; } // 撞上人/猫车速骤降
 const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
 const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
-player.pos.x += vx*dt; player.pos.z += vz*dt;
-// 边界与碰撞
-player.pos.z = THREE.MathUtils.clamp(player.pos.z,-44,64);
-// 建筑碰撞只贴门面(x=±8.28):玩家能走到7.95贴店门口,整条人行道可走(旧钳7.6,贴店一侧0.68m走不到像被红圈挡住)
-const maxX = player.pos.z>48?11.5:7.95; // 进广场后横向放宽
-player.pos.x = THREE.MathUtils.clamp(player.pos.x,-maxX,maxX);
-// 碰撞1:1贴合模型包围盒(建筑门面/道具/树干/灯杆):玩家半径0.32,沿最小穿透轴推出,不多挡不少挡
-if (!sitting) for (const c of COLLIDERS){
-const r=0.32;
-if (player.pos.x>c.minX-r&&player.pos.x<c.maxX+r&&player.pos.z>c.minZ-r&&player.pos.z<c.maxZ+r){
-const pushL=player.pos.x-(c.minX-r), pushR=(c.maxX+r)-player.pos.x;
-const pushB=player.pos.z-(c.minZ-r), pushF=(c.maxZ+r)-player.pos.z;
-const m=Math.min(pushL,pushR,pushB,pushF);
-if (m===pushL) player.pos.x=c.minX-r; else if (m===pushR) player.pos.x=c.maxX+r;
-else if (m===pushB) player.pos.z=c.minZ-r; else player.pos.z=c.maxZ+r;
-} }
-if (player.pos.z>44){ // 广场圆形边界+大樱花花坛碰撞
-const pdx=player.pos.x-0, pdz=player.pos.z-54, pd=Math.hypot(pdx,pdz);
-if (pd>12.2){ player.pos.x=pdx/pd*12.2; player.pos.z=54+pdz/pd*12.2; }
-if (pd<3.15&&pd>0.001){ player.pos.x=pdx/pd*3.15; player.pos.z=54+pdz/pd*3.15; }
+const moveSteps=Math.max(1,Math.ceil(Math.hypot(vx,vz)*dt/0.16)); // 高速/低帧率分子步,防穿墙漏撞
+const subDt=dt/moveSteps;
+for(let moveStep=0;moveStep<moveSteps;moveStep++){
+  player.pos.x += vx*subDt; player.pos.z += vz*subDt;
+  // 边界与碰撞
+  player.pos.z = THREE.MathUtils.clamp(player.pos.z,-44,64);
+  // 建筑碰撞只贴门面(x=±8.28):玩家能走到7.95贴店门口,整条人行道可走(旧钳7.6,贴店一侧0.68m走不到像被红圈挡住)
+  const maxX = player.pos.z>48?11.5:7.95; // 进广场后横向放宽
+  player.pos.x = THREE.MathUtils.clamp(player.pos.x,-maxX,maxX);
+  // 碰撞1:1贴合模型包围盒(建筑门面/道具/树干/灯杆):玩家半径0.32,沿最小穿透轴推出,不多挡不少挡
+  if (!sitting) for (const c of COLLIDERS){
+  const r=0.32;
+  if (player.pos.x>c.minX-r&&player.pos.x<c.maxX+r&&player.pos.z>c.minZ-r&&player.pos.z<c.maxZ+r){
+  const pushL=player.pos.x-(c.minX-r), pushR=(c.maxX+r)-player.pos.x;
+  const pushB=player.pos.z-(c.minZ-r), pushF=(c.maxZ+r)-player.pos.z;
+  const m=Math.min(pushL,pushR,pushB,pushF);
+  if (m===pushL) player.pos.x=c.minX-r; else if (m===pushR) player.pos.x=c.maxX+r;
+  else if (m===pushB) player.pos.z=c.minZ-r; else player.pos.z=c.maxZ+r;
+  } }
+  if (player.pos.z>44){ // 广场圆形边界+大樱花花坛碰撞
+  const pdx=player.pos.x-0, pdz=player.pos.z-54, pd=Math.hypot(pdx,pdz);
+  if (pd>12.2){ player.pos.x=pdx/pd*12.2; player.pos.z=54+pdz/pd*12.2; }
+  if (pd<3.15&&pd>0.001){ player.pos.x=pdx/pd*3.15; player.pos.z=54+pdz/pd*3.15; }
+  }
+  bikeCrashCheck(vx,vz);
 }
-bikeCrashCheck(vx,vz);
 for (const ch of CHARACTERS){
 if(charObjs[ch.id]&&charObjs[ch.id].crash) continue; // 正飞着,别把玩家弹开
 const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
@@ -3459,12 +3483,13 @@ znyx:{rate:0.92,pitch:0.95,openai:'nova',instruction:'清冷慵懒的少女声�
 cyjg:{rate:1.05,pitch:1.05,openai:'shimmer',instruction:'元气傲娇的少女声，语速稍快，嘴硬但亲近'},
 ljy:{rate:1.12,pitch:1.1,openai:'alloy',instruction:'活泼八卦的少女声，语速快，热情洋溢，感叹号很多'},
 ctrx:{rate:1.08,pitch:1.25,openai:'shimmer',instruction:'稚气小女孩声，音调偏高，语速偏快，命令式气势十足，像小导演在训话，感叹号很多'},
+zjm:{rate:0.94,pitch:1.02,openai:'nova',instruction:'轻柔空灵的少女声，语速偏慢，吐字清晰，语气清冷温柔，句尾轻收'},
 };
-let voiceAudio=null, voiceToken=0, voiceWarned={};
-function stopVoice(){
-voiceToken++;
-if (voiceAudio){ try{voiceAudio.pause();}catch(e){} voiceAudio=null; }
-}
+let voiceAudio=null, voiceToken=0, voiceWarned={}, activeVoiceBlobUrl=null;
+function releaseVoiceAudio(){ const a=voiceAudio; voiceAudio=null;
+if(a){ a.onended=null; a.onerror=null; try{a.pause(); a.removeAttribute('src'); a.load();}catch(e){} }
+if(activeVoiceBlobUrl){ URL.revokeObjectURL(activeVoiceBlobUrl); activeVoiceBlobUrl=null; } }
+function stopVoice(){ voiceToken++; releaseVoiceAudio(); }
 function voiceFail(kind,msg){
 console.warn('[voice]',kind,msg);
 if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
@@ -3505,7 +3530,7 @@ headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify({model,voice,input:text})});
 if (!resp.ok){ const t=await resp.text().catch(()=>'');
 throw new Error('返回 '+resp.status+(resp.status===401?'（语音 Key 不对）':'')+(t?'：'+String(t).slice(0,140):'')); }
-audioUrl=URL.createObjectURL(await resp.blob());
+audioUrl=await resp.blob(); if(!audioUrl.size) throw new Error('语音接口返回了空音频');
 } else {
 const ttsModel=prefs.ttsModel||'cosyvoice-v3.5-flash';
 const isMiniMax=/^MiniMax\//i.test(ttsModel);
@@ -3542,8 +3567,8 @@ const msg=(j&&((j.output&&j.output.base_resp&&j.output.base_resp.status_msg)||j.
 throw new Error('百炼 MiniMax 返回 '+code+(msg?'：'+String(msg).slice(0,140):'')
 +((resp.status===401||resp.status===403)?'（多半是语音 Key 不对）':'')
 +(resp.status===400?'（检查音色 ID 是否为 MiniMax 音色）':'')); }
-audioUrl=/^https?:\/\//.test(audio)?audio:URL.createObjectURL(new Blob(
-[Uint8Array.from(audio.match(/../g).map(h=>parseInt(h,16)))],{type:'audio/mpeg'}));
+audioUrl=/^https?:\/\//.test(audio)?audio:new Blob(
+[Uint8Array.from(audio.match(/../g).map(h=>parseInt(h,16)))],{type:'audio/mpeg'});
 } else {
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
@@ -3576,24 +3601,29 @@ return null;
 const ttsCache=new WeakMap();
 function ttsPromise(line){
 if (!line || line.who==='narrate') return Promise.resolve(null);
-reloadPrefs();
+reloadPrefs(); if(!prefs.voiceOn) return Promise.resolve(null);
 // 缓存键带语言签名：中途改显示/语音语言后，同一句台词也要按新语言重新合成，不吃旧语言缓存
-const sig=[langOf(prefs.textLang),langOf(prefs.voiceLang),prefs.ttsProvider,prefs.ttsModel,
-(prefs.voices||{})[line.who]||'',line.text||'',line.tts||''].join('|');
+const sig=[langOf(prefs.textLang),langOf(prefs.voiceLang),prefs.ttsProvider,prefs.ttsBase,prefs.ttsModel,
+(prefs.voices||{})[line.who]||'',line.text||'',line.tts||'',line.ja||''].join('|');
 const hit=ttsCache.get(line);
 if (hit && hit.sig===sig) return hit.p;
-const p=fetchTtsUrl(line).catch(()=>null);
+const p=fetchTtsUrl(line).catch(()=>null).then(src=>{ if(!src&&ttsCache.get(line)?.p===p) ttsCache.delete(line); return src; });
 ttsCache.set(line,{sig,p});
 return p;
 }
 function prefetchVoice(lines){ (lines||[]).slice(0,2).forEach(l=>{ reloadPrefs(); if (prefs.voiceOn) ttsPromise(l); }); }
 async function speakLine(line){
-stopVoice();
-const token=voiceToken;
-const url=await ttsPromise(line);
-if (!url || token!==voiceToken) return;
-voiceAudio=new Audio(url);
-voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试'));
+stopVoice(); const token=voiceToken;
+const source=await ttsPromise(line);
+if (!source || token!==voiceToken || !prefs.voiceOn) return;
+try{
+const url=source instanceof Blob?(activeVoiceBlobUrl=URL.createObjectURL(source)):source;
+const audio=new Audio(); voiceAudio=audio;
+audio.onended=()=>{ if(token===voiceToken&&voiceAudio===audio) releaseVoiceAudio(); };
+audio.onerror=()=>{ if(token===voiceToken&&voiceAudio===audio){ releaseVoiceAudio(); voiceFail('decode','音频解码失败，这句先只出字'); } };
+audio.src=url; await audio.play();
+}catch(e){ if(token!==voiceToken||!voiceAudio) return; releaseVoiceAudio();
+if(e.name!=='AbortError') voiceFail('play',e.name==='NotAllowedError'?'浏览器拦下了自动播放，点一下画面再试':'语音播放失败，这句先只出字'); }
 }
 
 /* ================= 对话系统 ================= */
@@ -3617,9 +3647,9 @@ let tx=ch.pos[0]+dx*dist, tz=ch.pos[1]+dz*dist;
 if (tx>6.3||tx<-6.3){ tx=ch.pos[0]-Math.sign(ch.pos[0])*dist*0.82; tz=ch.pos[1]+(dz>=0?1:-1)*dist*0.57; }
 tx=THREE.MathUtils.clamp(tx,-7.4,7.4); tz=THREE.MathUtils.clamp(tz,-43,43);
 const pitch=prefs.dlgPos==='bottom'? -0.34 : prefs.dlgPos==='mid'? -0.05 : 0.09;
-const yaw=Math.atan2(-(ch.pos[0]-tx),-(ch.pos[1]-tz));
+const yaw=pitchOnly?player.yaw:Math.atan2(-(ch.pos[0]-tx),-(ch.pos[1]-tz));
 let dyaw=yaw-player.yaw; dyaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw));
-dlgFrameAnim={t0:performance.now(),dur:650,
+dlgFrameAnim={t0:performance.now(),dur:pitchOnly?280:650,
 fromX:player.pos.x,fromZ:player.pos.z,fromYaw:player.yaw,fromPitch:player.pitch,
 toX:pitchOnly?player.pos.x:tx,toZ:pitchOnly?player.pos.z:tz,
 toYaw:player.yaw+dyaw,toPitch:pitch};
@@ -3643,7 +3673,7 @@ askAI(id, first
 }
 function closeDialog(){
 if (aiAbort){ aiAbort.__closed=true; try{aiAbort.abort();}catch(e){} }
-clearInterval(typeTimer); typing=false;
+dlgFrameAnim=null; clearInterval(typeTimer); typeTimer=null; typing=false;
 lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
 const _prevTalk=talkingTo; talkingTo=null; lineQueue=[]; currentOptions=null;
@@ -4887,6 +4917,7 @@ if (o.model){
    o.crash? 'idle' : talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
    : roamState==='walk'? 'walk' : 'idle');
 }
+camera.updateMatrixWorld(true); // 同帧刷新,名字牌/气泡不滞后一帧
 // 名字牌投影
 projV.set(ch.pos[0], 0.14+(o.crashY||0)+ch.height+(SPRITE_MODE==='local'?0.24:0.02), ch.pos[1]).project(camera);
 const behind=projV.z>1;

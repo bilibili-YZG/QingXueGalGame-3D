@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>学院路物语 3D 预览版</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -12,9 +12,9 @@
   body:not(.started) #topBtns,body:not(.started) #affPanel{display:none}
   canvas{display:block}
   /* 人物名字牌 */
-  .nameplate{position:fixed;transform:translate(-50%,-100%);pointer-events:none;text-align:center;z-index:5;transition:opacity .2s}
-  .nameplate .nm{display:inline-block;background:rgba(30,20,50,.72);border:1px solid rgba(200,170,255,.55);border-radius:999px;padding:2px 12px;font-size:13px;letter-spacing:2px;text-shadow:0 1px 2px #000}
-  .nameplate .tip{display:none;margin-top:4px;background:rgba(255,190,90,.92);color:#4a2c00;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:700}
+  .nameplate{position:fixed;transform:translate(-50%,-100%);width:max-content;white-space:nowrap;pointer-events:none;text-align:center;z-index:5;transition:opacity .18s}
+  .nameplate .nm{display:inline-block;vertical-align:middle;background:linear-gradient(180deg,rgba(42,29,65,.88),rgba(21,14,39,.84));border:1px solid rgba(223,202,255,.48);border-radius:999px;padding:3px 12px;font-size:13px;line-height:18px;font-weight:600;letter-spacing:1.5px;white-space:nowrap;text-shadow:0 1px 3px #100921;box-shadow:0 2px 8px rgba(10,5,25,.24)}
+  .nameplate .tip{display:none;vertical-align:middle;margin-left:5px;background:linear-gradient(135deg,#ffe2a1,#ffc56a);color:#503008;border-radius:999px;padding:3px 9px;font-size:12px;line-height:18px;font-weight:700;white-space:nowrap}
   .nameplate.near .tip{display:inline-block}
   @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
   /* 好感面板 */
@@ -50,9 +50,10 @@
   #btnCrouch{grid-area:crouch}
   #btnJump{grid-area:jump;justify-self:end}
   #actBtns #btnFeedCat{grid-area:feed;align-self:end;font-size:12.5px;line-height:1.25;opacity:.45;transition:opacity .2s,background .2s,border-color .2s}
-  #btnFeedCat.ready{opacity:1;border-color:rgba(255,190,90,.95);background:linear-gradient(160deg,rgba(217,106,122,.92),rgba(229,138,122,.92));box-shadow:0 4px 18px rgba(229,122,122,.55)}
+  #actBtns #btnFeedCat.ready{opacity:1;border-color:rgba(255,190,90,.95);background:linear-gradient(160deg,rgba(217,106,122,.92),rgba(229,138,122,.92));box-shadow:0 4px 18px rgba(229,122,122,.55)}
   #actBtns #btnInteract{grid-area:interact;width:74px;height:74px;font-size:15px;font-weight:700;line-height:1.3;opacity:.45;transition:opacity .2s,background .2s,border-color .2s}
-  #btnInteract.ready{opacity:1;color:#4a2c00;border-color:#ffe2ae;background:linear-gradient(160deg,#ffd98a,#ffb84d);box-shadow:0 4px 22px rgba(255,184,77,.65);animation:interactPulse 1.1s ease-in-out infinite}
+  #actBtns #btnInteract.ready{opacity:1;color:#4a2c00;border-color:#ffe2ae;background:linear-gradient(160deg,#ffd98a,#ffb84d);box-shadow:0 4px 22px rgba(255,184,77,.65);animation:interactPulse 1.1s ease-in-out infinite}
+  #actBtns #btnInteract.ready:active{animation:none;transform:scale(.94)}
   @keyframes interactPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
   body.started #actBtns{display:grid}
   body.started #stamina{display:block}
@@ -97,8 +98,8 @@
     font-size:34px;line-height:1;opacity:0;transition:opacity .25s;
     background:rgba(255,250,255,.92);border:1.5px solid rgba(200,170,255,.8);
     border-radius:999px;padding:5px 9px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
-  .emobubble.on{opacity:1;animation:emoPop .45s ease-out}
-  @keyframes emoPop{0%{transform:translate(-50%,-55%) scale(.35)}60%{transform:translate(-50%,-118%) scale(1.3)}100%{transform:translate(-50%,-100%) scale(1)}}
+  .emobubble.on{opacity:1;animation:emoPop .36s ease-out forwards}
+  @keyframes emoPop{0%{transform:translate(-50%,-100%) translateY(5px) scale(.72)}58%{transform:translate(-50%,-100%) translateY(-2px) scale(1.09)}80%{transform:translate(-50%,-100%) scale(.98)}100%{transform:translate(-50%,-100%) scale(1)}}
   @media (max-width:640px){ #dlgAvatar{width:80px;height:104px} #dlgBox{gap:12px} .emobubble{font-size:25px} }
   #dlgNext.on{animation:bob 1s ease-in-out infinite}
   #dlgBar{display:flex;gap:8px;margin-top:8px}
@@ -157,7 +158,7 @@
   #btnSaveCfg{background:linear-gradient(90deg,#7b4fd0,#a06be0)}
   #btnCloseCfg{background:rgba(255,255,255,.15)}
   #settingsBox .hint{font-size:12px;color:rgba(255,255,255,.5);line-height:1.7;margin-top:14px}
-  #settingsBox{max-height:92dvh;overflow-y:auto}
+  #settingsBox{max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:18px;scrollbar-width:thin;scrollbar-color:#69518c transparent}
   #modelRow,#ttsModelRow{display:flex;gap:8px}
   #modelRow input,#ttsModelRow input{flex:1;min-width:0}
   #btnFetchModels,#btnFetchTtsModels{flex:none;border:1px solid rgba(200,170,255,.55);background:rgba(123,79,208,.35);color:#f2eaff;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer;white-space:nowrap}
@@ -169,7 +170,7 @@
   .btnVoiceAudition{flex:none;border:1px solid rgba(200,170,255,.55);background:rgba(123,79,208,.35);color:#f2eaff;border-radius:8px;padding:10px 14px;font-size:14px;cursor:pointer;white-space:nowrap}
   .btnVoiceAudition:hover{background:rgba(123,79,208,.65)}
   .btnVoiceAudition:disabled{opacity:.5;cursor:default}
-  .voicePickList{display:none;margin-top:8px;border:1px solid rgba(200,170,255,.4);border-radius:8px;overflow:hidden}
+  .voicePickList{display:none;margin-top:8px;border:1px solid rgba(200,170,255,.4);border-radius:8px;max-height:220px;max-height:min(220px,38dvh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
   .voiceItem{display:flex;gap:8px;align-items:stretch;background:#2c1c52;padding:6px}
   .voiceItem+.voiceItem{border-top:1px solid rgba(200,170,255,.18)}
   .voiceItemMain{flex:1;min-width:0;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;color:#fff;padding:8px 10px;font-size:13px;line-height:1.5;cursor:pointer;word-break:break-all}
@@ -241,6 +242,20 @@
     #btnStart{margin-top:12px;padding:10px 42px;font-size:17px}
     #btnStartFullscreen{margin-top:8px;padding:7px 22px}
     #startMask .note{margin-top:8px}
+  }
+  .affRow .who{flex-shrink:0;white-space:nowrap}
+  #dlgInput{min-width:0} #dlgBar{min-width:0} #dlgBar .dlgBtn{flex-shrink:0;white-space:nowrap}
+  #settingsBox input:focus,#settingsBox select:focus{border-color:#c6a0ff;box-shadow:0 0 0 3px rgba(174,127,255,.18)}
+  @media (pointer:coarse){ #dlgInput,#settingsBox input:not([type=range]),#settingsBox select{font-size:16px} }
+  @media (max-height:500px) and (orientation:landscape){
+    #topBtns{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));gap:5px}
+    #topBtns button{padding:7px 10px;font-size:12px;min-height:34px;white-space:nowrap;border-radius:9px}
+    #affPanel{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));width:176px;padding:7px 10px}
+    #affPanel h4{font-size:11px;margin-bottom:4px}
+    .affRow{font-size:12px;gap:5px;padding:2px 0}
+    .affRow .who{width:50px;flex:0 0 50px} .affRow .val{width:25px;flex:0 0 25px}
+    #settingsBox{width:min(500px,92vw);max-height:94vh;max-height:94dvh;padding:14px 20px}
+    #settingsBox label{margin:9px 0 4px}
   }
 </style>
 </head>
@@ -534,6 +549,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261213z2"></script>
+<script type="module" src="js/main.js?v=20261213z3"></script>
 </body>
 </html>
