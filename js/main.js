@@ -500,6 +500,7 @@ if (window.__vendingGlow){ window.__vendingGlow.material.opacity=lampAmt*0.5;
 window.__vendingLight.intensity=lampAmt*9; }
 rainPts.visible=prefs.weather==='rain';
 snowPts.visible=prefs.weather==='snow';
+try{ syncAmbientVol(); }catch(e){} // 昼夜天气变了环境音跟着变(首帧applyEnv时音频层未初始化,TDZ跳过)
 }
 applyEnv();
 function updatePrecip(dt,t){
@@ -1729,7 +1730,7 @@ function updatePigeons(dt,t){
       pg.state='fly'; pg.flyT=0; pg.from=[pg.pos[0],0.14,pg.pos[1]];
       const side=Math.random()<0.5?-1:1;
       pg.to=[side*(4.8+Math.random()*1.6),0.14,THREE.MathUtils.clamp(pg.pos[1]+(Math.random()*2-1)*16,-30,30)];
-      playSfx('dialog',0.25,1.6);
+      if(typeof sfxFlutter==='function') sfxFlutter(0.16); if(typeof sfxCoo==='function') sfxCoo(0.06);
     }
     if (pg.state==='fly'){
       pg.flyT+=dt/3.2; const k=Math.min(1,pg.flyT), e=k*k*(3-2*k);
@@ -1812,9 +1813,74 @@ const a=(SFX[name]||(SFX[name]=new Audio('assets/audio/'+name+'.mp3'))).cloneNod
 a.volume=Math.min(1,prefs.sfxVol*vol); a.playbackRate=rate; a.play().catch(()=>{});
 }catch(e){}
 }
+
+/* ---- 合成音效层(WebAudio,无新文件):分路面脚步/互动/动物/车链条/环境层,音量都压低不吵 ---- */
+let sfxCtx=null, sfxNoiseBuf=null;
+function ensureSfxCtx(){ try{ sfxCtx=sfxCtx||bellCtx||ambientCtx||new (window.AudioContext||window.webkitAudioContext)();
+bellCtx=bellCtx||sfxCtx; if(sfxCtx.state==='suspended') sfxCtx.resume();
+if(!sfxNoiseBuf){ sfxNoiseBuf=sfxCtx.createBuffer(1,sfxCtx.sampleRate*2,sfxCtx.sampleRate);
+const d=sfxNoiseBuf.getChannelData(0); let last=0;
+for(let i=0;i<d.length;i++){ const w=Math.random()*2-1; last=(last+0.02*w)/1.02; d[i]=(w*0.55+last*2.2)*0.6; } }
+return sfxCtx; }catch(e){ return null; } }
+function synthNoise(dur,vol,freq,type='bandpass',q=0.8,delay=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
+const ctx=ensureSfxCtx(); if(!ctx)return; const t0=ctx.currentTime+delay;
+const src=ctx.createBufferSource(); src.buffer=sfxNoiseBuf; src.loop=true; src.playbackRate.value=0.85+Math.random()*0.3;
+const f=ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
+const g=ctx.createGain(); g.gain.setValueAtTime(0,t0);
+g.gain.linearRampToValueAtTime(prefs.sfxVol*vol,t0+Math.min(0.03,dur*0.3));
+g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+src.connect(f).connect(g).connect(ctx.destination); src.start(t0,Math.random()*1.5); src.stop(t0+dur+0.05); }
+function synthTone(freq,dur,vol,type='sine',delay=0,slideTo=0){ if(!prefs.sfxOn||!(prefs.sfxVol>0))return;
+const ctx=ensureSfxCtx(); if(!ctx)return; const t0=ctx.currentTime+delay;
+const o=ctx.createOscillator(),g=ctx.createGain(); o.type=type; o.frequency.setValueAtTime(freq,t0);
+if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo,t0+dur);
+g.gain.setValueAtTime(prefs.sfxVol*vol,t0); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0+dur+0.05); }
+const sfxRustle=(v=0.16)=>{ synthNoise(0.7,v,2600,'bandpass',0.5); synthNoise(0.5,v*0.7,4200,'highpass',0.7,0.12); };
+const sfxPage=()=>{ synthNoise(0.22,0.14,1800,'bandpass',0.6); synthNoise(0.18,0.10,2400,'bandpass',0.6,0.16); };
+const sfxChime=()=>{ synthTone(1318,0.5,0.10); synthTone(1760,0.6,0.08,'sine',0.09); synthTone(2637,0.5,0.04,'sine',0.18); };
+const sfxCoin=()=>{ synthTone(2093,0.12,0.10,'square'); synthTone(2637,0.28,0.08,'square',0.07); };
+const sfxCoo=(v=0.10)=>{ synthTone(420,0.28,v,'sine',0,340); synthTone(460,0.34,v*0.9,'sine',0.32,350); };
+const sfxFlutter=(v=0.14)=>{ for(let i=0;i<5;i++) synthNoise(0.09,v,900,'bandpass',0.7,i*0.09); };
+const sfxPurr=()=>{ for(let i=0;i<6;i++) synthTone(52,0.16,0.10,'triangle',i*0.14,46); };
+function surfaceAt(x,z){ if(Math.hypot(x,z-54)<12.7) return 'plaza';
+if(Math.abs(x)>4.0) return 'tile'; return 'road'; }
+function playStep(running,crouching){ // 分路面:广场石面脆/人行道砖清/马路沥青闷;雨天水花雪天咯吱
+const surf=surfaceAt(player.pos.x,player.pos.z);
+const base=crouching?0.16:(running?0.62:0.46);
+const rate=surf==='plaza'?1.22+Math.random()*0.12:surf==='tile'?1.05+Math.random()*0.12:0.82+Math.random()*0.10;
+playSfx(Math.random()<0.5?'step1':'step2',base*(surf==='road'?0.85:1),rate);
+if(prefs.weather==='rain') synthNoise(0.14,0.10,3200,'highpass',0.7);
+else if(prefs.weather==='snow') synthNoise(0.16,0.12,700,'lowpass',0.8);
+else if(surf==='plaza') synthNoise(0.06,0.035,3400,'highpass',0.8); }
+/* 环境层:风/雨/广场水声,循环噪声+滤波,增益随昼夜天气位置平滑变 */
+const ambLayers={};
+function makeAmbLayer(freq,type,q){ const ctx=ensureSfxCtx(); if(!ctx)return null;
+const src=ctx.createBufferSource(); src.buffer=sfxNoiseBuf; src.loop=true;
+const f=ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q;
+const g=ctx.createGain(); g.gain.value=0; src.connect(f).connect(g).connect(ctx.destination); src.start();
+return {src,f,g}; }
+function startAmbLayers(){ if(ambLayers.wind) return;
+ambLayers.wind=makeAmbLayer(420,'lowpass',0.6);
+ambLayers.rain=makeAmbLayer(2100,'bandpass',0.35);
+ambLayers.water=makeAmbLayer(950,'bandpass',0.5);
+if(ambLayers.wind){ const lfo=sfxCtx.createOscillator(),lg=sfxCtx.createGain(); // 风声缓涨落
+lfo.frequency.value=0.07; lg.gain.value=140; lfo.connect(lg).connect(ambLayers.wind.f.frequency); lfo.start(); }
+setInterval(updateAmbLayers,600); updateAmbLayers(); }
+function ambGain(layer,v){ if(!layer||!sfxCtx)return; const t=sfxCtx.currentTime;
+layer.g.gain.cancelScheduledValues(t); layer.g.gain.setValueAtTime(layer.g.gain.value,t);
+layer.g.gain.linearRampToValueAtTime(Math.max(0,v),t+1.2); }
+function updateAmbLayers(){ if(!ambLayers.wind) return;
+const on=prefs.sfxOn?prefs.sfxVol:0, tod=prefs.timeOfDay, w=prefs.weather;
+const plazaD=Math.hypot(player.pos.x,player.pos.z-54);
+const plazaK=THREE.MathUtils.clamp(1-(plazaD-8)/22,0,1); // 越近广场水声风声越明显
+ambGain(ambLayers.wind,on*(w==='rain'?0.045:w==='snow'?0.030:tod==='night'?0.020:0.026)*(1+plazaK*0.7));
+ambGain(ambLayers.rain,on*(w==='rain'?0.075:0));
+ambGain(ambLayers.water,on*plazaK*(w==='rain'?0.012:0.030)); }
 let birdsAudio=null, ambientTimer=null, ambientCtx=null, ambientGain=null, ambientBuf=null, ambientOn=false;
 const AMBIENT_XFADE=2.5; // 环境音循环交叉淡化秒数:MP3原生loop在接缝处有编码间隙+电平跳变,会突然断一下
-function ambientTargetVol(){ return prefs.sfxOn?prefs.sfxVol*0.32:0; }
+function ambientTargetVol(){ if(!prefs.sfxOn)return 0; const todK={day:1,dusk:0.65,night:0.05}[prefs.timeOfDay]??0.65;
+const wK={clear:1,rain:0.22,snow:0.38}[prefs.weather]??1; return prefs.sfxVol*0.30*todK*wK; }
 function syncAmbientVol(){ // 音量平滑渐变,不硬跳
 const v=ambientTargetVol();
 if (ambientGain&&ambientCtx){ const t=ambientCtx.currentTime;
@@ -1822,6 +1888,7 @@ ambientGain.gain.cancelScheduledValues(t);
 ambientGain.gain.setValueAtTime(ambientGain.gain.value,t);
 ambientGain.gain.linearRampToValueAtTime(v,t+0.4); }
 else if (birdsAudio) birdsAudio.volume=v;
+updateAmbLayers();
 }
 function playAmbientSegment(when,first){ // 双源交叠:新一段提前XFADE秒淡入,旧一段同时淡出,接缝无断点
 if (!ambientCtx||!ambientBuf||!ambientGain) return;
@@ -1841,11 +1908,19 @@ setTimeout(()=>playAmbientSegment(nextWhen,false),Math.max(0,(nextWhen-ambientCt
 }
 async function startAmbient(){
 if (ambientOn) return; ambientOn=true;
-const animal=()=>{ // 猫叫/狗叫随机远处传来，别太频繁（45~120秒一次）,与环境音独立声道不打断它
-if (started && prefs.sfxOn) playSfx(Math.random()<0.5?'cat':'dog',0.18+Math.random()*0.3,0.92+Math.random()*0.16);
-ambientTimer=setTimeout(animal,45000+Math.random()*75000);
+const animal=()=>{ // 猫/狗/鸽叫:按真实距离衰减,近的才听得清;夜里偶有虫鸣合成
+if (started && prefs.sfxOn){ const cands=[];
+for(const c of cats) if(c.ready) cands.push({kind:c.sound,d:Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1])});
+for(const pg of pigeons) if(pg.state!=='fly') cands.push({kind:'coo',d:Math.hypot(player.pos.x-pg.pos[0],player.pos.z-pg.pos[1])});
+cands.sort((a,b)=>a.d-b.d); const near=cands[0];
+if(near&&near.d<26){ const v=THREE.MathUtils.clamp(0.55-near.d*0.02,0.06,0.5);
+if(near.kind==='coo') sfxCoo(v*0.35); else playSfx(near.kind,v,0.94+Math.random()*0.12); }
+if(prefs.timeOfDay==='night'&&prefs.weather==='clear'&&Math.random()<0.6)
+for(let i=0;i<4;i++) synthTone(4200+Math.random()*600,0.07,0.012,'sine',i*0.16); }
+ambientTimer=setTimeout(animal,26000+Math.random()*42000);
 };
-ambientTimer=setTimeout(animal,30000+Math.random()*30000);
+ambientTimer=setTimeout(animal,18000+Math.random()*22000);
+startAmbLayers();
 try{ // WebAudio解码后双源crossfade无缝循环;对话/语音/音效走各自声道,永不暂停或压低环境音
 ambientCtx=bellCtx||new (window.AudioContext||window.webkitAudioContext)(); bellCtx=ambientCtx;
 if (ambientCtx.state==='suspended') await ambientCtx.resume();
@@ -2083,7 +2158,7 @@ function petCat(c){
 c=c||nearestCat(2.6)||cat;
 c.state='pet'; c.t=2.6; catPlay(c,'cat_sajiao'); c.heartT=1.6;
 c.aff++; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
-playSfx(c.sound,0.9,1.12); setTimeout(()=>playSfx(c.sound,0.6,1.25),500);
+playSfx(c.sound,0.9,1.12); setTimeout(()=>playSfx(c.sound,0.6,1.25),500); if(c.sound==='cat') sfxPurr();
 toast(`${c.emoji} 你摸了摸${c.name}，它蹭你的手心，好感 ${c.aff}`);
 }
 function feedCat(){
@@ -2099,15 +2174,15 @@ function doInteract(){
 const it=nearestInteract(); if(!it) return;
 if (it.kind==='char') openDialog(it.id);
 else if (it.kind==='cat') petCat(it.cat);
-else if (it.kind==='vending'){ playSfx('vending',1); canT=1.6; drinkCan.visible=true;
+else if (it.kind==='vending'){ sfxCoin(); playSfx('vending',1); canT=1.6; drinkCan.visible=true;
 drinkCan.position.set(6.45,0.85,-8.5); setTimeout(()=>playSfx('land',0.7,0.8),500);
 toast('🥤 售货机哐当一声，掉出一罐饮料，你咕咚喝了'); }
 else if (it.kind==='sit'){ if (sitting){ sitting=null; toast('你站了起来'); }
 else { sitting={x:it.x,z:it.z}; player.pos.x=it.x; player.pos.z=it.z;
-toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); } }
-else if (it.kind==='study'){ playSfx('dialog',0.8);
+toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); playSfx('land',0.4,0.7); synthNoise(0.25,0.06,500,'lowpass',0.8); } }
+else if (it.kind==='study'){ sfxPage(); setTimeout(sfxPage,420);
 toast('📚 学习角摆着漫画和习题集，你随手翻了几页'); }
-else if (it.kind==='tree'){ it.g.userData.shake=1.2; playSfx('land',0.25,1.6);
+else if (it.kind==='tree'){ it.g.userData.shake=1.2; sfxRustle(it.g.userData.kind==='sakura'?0.20:0.15);
 const a=sakuraPts.geometry.attributes.position; // 摇落一蓬:绿树落绿叶,广场大樱花落樱花
 const isSakura=it.g.userData.kind==='sakura';
 sakuraPts.material.color.setHex(isSakura?0xff9ec4:0x7ab35c);
@@ -2116,7 +2191,7 @@ const tr=it.g.userData.r||0.35; for(let i=0;i<70;i++){ a.setXYZ(i,it.g.userData.
 a.needsUpdate=true; toast(isSakura?'🌸 哗啦啦，樱花落了你一头':'🌳 哗啦啦，绿叶落了你一头'); }
 else if (it.kind==='lamp'){ it.l.on=!it.l.on;
 it.l.bulb.material.color.set(it.l.on?0xffe2ae:0x555566);
-it.l.glow.material.opacity=it.l.on?0.9:0; playSfx('click',0.9,0.7);
+it.l.glow.material.opacity=it.l.on?0.9:0; playSfx('click',0.9,it.l.on?1.15:0.7); if(it.l.on) synthTone(1568,0.3,0.03,'sine',0.05);
 toast(it.l.on?'💡 路灯亮了':'🌙 路灯灭了'); }
 else if (it.kind==='bike'){ riding=true; sitting=null; crouchToggle=false; ringBell();
 toast(IS_TOUCH?'🚲 骑上自行车！移动加速，点铃铛键按铃，点互动键下车':'🚲 骑上自行车！移动加速，B 按铃铛，E 下车'); }
@@ -2126,7 +2201,7 @@ bike.group.position.set(bike.pos[0],groundY(bike.pos[0],bike.pos[1]),bike.pos[1]
 bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 playSfx('land',0.5,0.9); toast('🚲 下车了，自行车停在这儿'); }
 else if (it.kind==='shop'){ gift={item:SHOP_ITEMS[it.sp.name],shop:it.sp.name};
-localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); playSfx('dialog',0.8);
+localStorage.setItem('xyl3d_gift',JSON.stringify(gift)); sfxChime();
 toast(`🎁 在${it.sp.name}买了${gift.item}，对话时点「送礼物」送给她`); }
 updateInteractTip(); // 立刻刷新提示/手机按钮字(上车变下车/铃铛),不等下一帧
 }
@@ -2228,7 +2303,10 @@ const eyeY=sitting? 0.14+0.98 : gy + (EYE_H-0.57*crouchAmt) + jumpY + (riding?0.
 const bobPrev=bobT;
 bobT += dt*(moving&&grounded?speed*1.7:0);
 if (!riding&&moving&&grounded&&started&&Math.floor(bobPrev/Math.PI)!==Math.floor(bobT/Math.PI))
-playSfx(Math.random()<0.5?'step1':'step2',0.5,0.92+Math.random()*0.16);
+playStep(running,crouching);
+if (riding&&moving&&started&&Math.floor(bobPrev/(Math.PI/2))!==Math.floor(bobT/(Math.PI/2))){
+synthNoise(0.05,0.045,5200,'highpass',0.8); // 链条咔哒
+if(prefs.weather==='rain') synthNoise(0.18,0.05,2800,'highpass',0.7); } // 雨天轮胎水声
 const bob=(moving&&grounded)?Math.sin(bobT)*0.035:0;
 // 固定第一人称：相机就在玩家眼睛位置，蹲下 eyeY 已降低
 camera.rotation.order='YXZ';
