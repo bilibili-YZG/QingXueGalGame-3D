@@ -1263,7 +1263,7 @@ THREE.MathUtils.clamp(c.pos[1]+cr.away.z*4,-40,40)];
 catPlay(c,'Walking'); playSfx('cat',0.8,1.2);
 c.group.position.set(c.pos[0],catGroundY(c),c.pos[1]); return; } }
 c.group.quaternion.setFromAxisAngle(cr.axis,angle);
-c.group.position.set(c.pos[0],catGroundY(c)+(c.crashY||0),c.pos[1]);
+c.group.position.set(c.pos[0],catGroundY(c)+(c.crashY||0)+(c.downLift||0)*Math.abs(Math.sin(angle)),c.pos[1]); // 躺地抬高:柴犬实测不抬最低点-0.34半身埋地,抬0.48侧躺贴地
 }
 function bikeCrashCheck(vx,vz){ // 只在骑车时:走路撞人仍是原来的推开玩家
 if(!riding||!started) return;
@@ -1291,7 +1291,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip,opts={}){
   const c={id,name,group:new THREE.Group(),pos,state:'idle',t:3+Math.random()*4,target:null,yaw:0,
     mixer:null,actions:{},cur:null,ready:false,petT:0,meowT:0,heartT:0,modelUrl,yawOff:yawOff||0,lift:lift||0,
     liftByClip:liftByClip||{},baseY:0,neckBones:[],headFix:-(yawOff||0),headFixCur:0,
-    aff:+(localStorage.getItem(affKey)||0),affKey,emoji:opts.emoji||'🐱',sound:opts.sound||'cat',height:opts.height||0.34,speedMul:opts.speedMul||1,color:opts.color||'#f0a35e'};
+    aff:+(localStorage.getItem(affKey)||0),affKey,emoji:opts.emoji||'🐱',sound:opts.sound||'cat',height:opts.height||0.34,speedMul:opts.speedMul||1,color:opts.color||'#f0a35e',downLift:opts.downLift||0};
   c.heart=new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(128,128,g=>{g.font='92px serif';g.textAlign='center';g.fillText('💗',64,96);}),transparent:true,opacity:0,depthWrite:false}));
   c.heart.scale.set(0.42,0.42,1); scene.add(c.heart);
   c.group.position.set(pos[0],0.14,pos[1]); c.group.visible=false; scene.add(c.group);
@@ -1321,8 +1321,13 @@ const cat=makeCat('cat','小猫',[5.9,13],'assets/models/cat.glb','xyl3d_cat_aff
   {Walking:0.11,Running:0.105,cat_idle:0.105,cat_idle1:0.115,cat_sajiao:0.10,cat_shuijiao:0.066});
 const doupi=makeCat('doupi','豆皮',[-5.9,-9],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
   {Walking:0.28,Running:0.27,cat_idle:0.26,cat_sajiao:0.255,cat_shuijiao:0.137});
-const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_shiba_aff',0,0,{},
-  {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c'});
+// 柴犬 lift 实测(蒙皮顶点逐帧最低点,人行道地面0.14):原 lift=0 时各动画最低点-0.15~-0.22,
+// 脚骨在地面下约0.25m、整条腿陷地只剩身子贴地。分姿势抬到脚掌贴地(取典型接触帧,不取极端帧免悬空):
+// 待机/摇尾-0.146→0.29,走路中位-0.137→0.29,蹲坐-0.147→0.295,被摸-0.154→0.295,跑步有腾空相→0.28
+const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_shiba_aff',0,0.29,
+  {Walking:0.29,Running:0.28,dog_idle:0.29,dog_yaoweiba:0.29,dog_dog_petting:0.295,dog_dog_squat:0.295,
+   dog_beifumo:0.335,dog_chigouliang:0.28,dog_dog_over:0.295},
+  {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c',downLift:0.48});
 const cats=[cat,doupi,shiba];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
 function nearestCat(maxDist){
@@ -1334,7 +1339,7 @@ function nearestCat(maxDist){
 }
 function catPlay(c,name){
 if (c.id==='shiba') name={Walking:'Walking',Running:'Running',cat_idle:'dog_idle',cat_idle1:'dog_yaoweiba',
-  cat_sajiao:'dog_dog_petting',cat_shuijiao:'dog_dog_squat'}[name]||name;
+  cat_sajiao:'dog_dog_petting',cat_shuijiao:'dog_beifumo'}[name]||name;
 if (!c.actions[name]){ // 豆皮等新模型动画名兜底:按关键词匹配
   const keys={Walking:['walk'],cat_idle:['idle','sit','stand'],cat_idle1:['idle1','idle','sit'],
     cat_sajiao:['sajiao','stretch','lazy','roll'],cat_shuijiao:['shuijiao','sleep','lie','rest']}[name]||[];
@@ -1346,7 +1351,7 @@ const next=c.actions[name];
 if (c.cur&&c.actions[c.cur]) c.actions[c.cur].fadeOut(0.35);
 next.reset().fadeIn(0.35).play(); c.cur=name;
 }
-function catGroundY(c){ return Math.abs(c.pos[0])>4.0?0.14:0; }
+function catGroundY(c){ return groundY(c.pos[0],c.pos[1]); } // 跟玩家同口径:广场(z>44)也是0.14,旧写法只看x,动物跟进广场会陷0.14
 function catAvoid(c){ // 推出桌椅/售货机/树/路灯/人物,防穿物体
 const obs=[...PROP_OBSTACLES];
 for (const g of treeGroups) obs.push([g.userData.x,g.userData.z]);
