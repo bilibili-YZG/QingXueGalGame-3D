@@ -472,12 +472,18 @@
       <button type="button" class="btnVoiceAudition" data-char="ctrx" data-target="cfgVoiceCtrx">▶ 试听</button>
     </div>
     <div class="voicePickList" data-target="cfgVoiceCtrx" data-char="ctrx"></div>
+    <label>临云初晓音色 ID</label>
+    <div class="voiceRow">
+      <input id="cfgVoiceZjm" type="text" placeholder="声音复刻/设计返回的音色 ID">
+      <button type="button" class="btnVoiceAudition" data-char="zjm" data-target="cfgVoiceZjm">▶ 试听</button>
+    </div>
+    <div class="voicePickList" data-target="cfgVoiceZjm" data-char="zjm"></div>
     <div class="row2">
       <button id="btnFetchVoices">🎙 获取我的音色列表</button>
       <button id="btnVoiceTest">🔊 试听一句</button>
     </div>
     <div id="voiceFetchStat"></div>
-    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，再点「获取我的音色列表」，你在百炼复刻/设计的音色会自动列出来（列表只显示音色描述摘要，分不清就点每项的「试听」），选中就填好完整 ID 并自动切到对应语音模型（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。Qwen-Audio 模型（qwen-audio-3.1-tts-flash，百炼推荐）用系统预置音色如 longanhuan_v3.1，不填音色会自动用它；和 CosyVoice 复刻 ID 不通用，填错会提示。</div>
+    <div class="hint">百炼 CosyVoice：先填上面的语音 Base 和语音 Key，填完会自动识别一波（描述里带谁的名字就填给谁），也可点「获取我的音色列表」重拉，你在百炼复刻/设计的音色会自动列出来（列表只显示音色描述摘要，分不清就点每项的「试听」），选中就填好完整 ID 并自动切到对应语音模型（控制台资产里 ID 显示不全，别手抄，少一截就会报 Invalid voice）。语音 Base URL 去百炼控制台「API Key」页复制（业务空间专属域名形如 https://ws-xxxx.cn-beijing.maas.aliyuncs.com，粘域名部分即可，不要带 /compatible-mode/v1）；默认的 dashscope.aliyuncs.com 是旧域名。cosyvoice-v3.5 系列只支持声音复刻/音色设计的自定义音色，且音色创建时选的模型要和这里的语音模型一致；想用系统预置音色，把模型改成 cosyvoice-v3-flash，音色填 longanhuan_v3 这类预置 ID。MiniMax 模型（speech-2.8-hd/turbo）走百炼第三方接口，音色 ID 和 CosyVoice 不通用：要用 MiniMax 的系统音色（如 female-shaonv）或在百炼为 MiniMax 复刻的音色，CosyVoice 复刻的 ID 填过去会报错。Qwen-Audio 模型（qwen-audio-3.1-tts-flash，百炼推荐）用系统预置音色如 longanhuan_v3.1，不填音色会自动用它；和 CosyVoice 复刻 ID 不通用，填错会提示。</div>
     <button id="btnResetSave">🗑 重置存档（清进度/档案/记录，保留 API 配置）</button>
     <div class="hint" id="settingsHint">Key 只保存在本机浏览器 localStorage，浏览器直连你填的接口，不经过任何服务器。</div>
   </div>

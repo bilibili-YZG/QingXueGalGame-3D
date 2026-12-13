@@ -36,8 +36,8 @@ if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
 const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:true, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
-voices:{znyx:'',cyjg:'',ljy:'',ctrx:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
-prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''}, prefs.voices||{});
+voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, JSON.parse(localStorage.getItem('xyl3d_prefs')||'{}'));
+prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, prefs.voices||{});
 const LANGS={zh:{name:'中文',hint:'zh',boost:'Chinese'},ja:{name:'日语',hint:'ja',boost:'Japanese'},
 en:{name:'英语',hint:'en',boost:'English'},ko:{name:'韩语',hint:'ko',boost:'Korean'}};
 function langOf(c){ return LANGS[c]?c:'zh'; }
@@ -72,7 +72,7 @@ return `【语言设置·最高优先级，覆盖对话历史】玩家刚把语�
 function savePrefs(){ localStorage.setItem('xyl3d_prefs',JSON.stringify(prefs)); }
 // 对话朗读/请求前现读最新保存的语音配置，设置改完立即生效，不吃旧缓存
 function reloadPrefs(){ try{ const saved=JSON.parse(localStorage.getItem('xyl3d_prefs')||'null');
-if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:''},saved.voices||{}); } }catch(e){} }
+if (saved){ Object.assign(prefs,saved); prefs.voices=Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''},saved.voices||{}); } }catch(e){} }
 // 把设置表单里的语音字段同步进 prefs 并保存（改动即生效，不用等点保存）
 function syncVoicePrefsFromForm(){
 const g=id=>document.getElementById(id);
@@ -85,7 +85,7 @@ if (g('cfgTextLang')) prefs.textLang=langOf(g('cfgTextLang').value);
 prefs.ttsBase=g('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com';
 prefs.ttsKey=cleanApiKey(g('cfgTtsKey').value);
 prefs.ttsModel=g('cfgTtsModel').value.trim()||(prefs.ttsProvider==='openai'?'tts-1':'cosyvoice-v3.5-flash');
-prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim(), ctrx:g('cfgVoiceCtrx').value.trim() };
+prefs.voices={ znyx:g('cfgVoiceZnyx').value.trim(), cyjg:g('cfgVoiceCyjg').value.trim(), ljy:g('cfgVoiceLjy').value.trim(), ctrx:g('cfgVoiceCtrx').value.trim(), zjm:(g('cfgVoiceZjm')||{value:''}).value.trim() };
 voiceWarned={}; savePrefs();
 if (langOf(prefs.textLang)!==oldTextLang || langOf(prefs.voiceLang)!==oldVoiceLang)
 toast('语言已切换：显示 '+LANGS[langOf(prefs.textLang)].name+' / 语音 '+LANGS[langOf(prefs.voiceLang)].name+'，下一轮对话生效');
@@ -2144,6 +2144,7 @@ document.getElementById('cfgVoiceZnyx').value=prefs.voices.znyx;
 document.getElementById('cfgVoiceCyjg').value=prefs.voices.cyjg;
 document.getElementById('cfgVoiceLjy').value=prefs.voices.ljy;
 document.getElementById('cfgVoiceCtrx').value=prefs.voices.ctrx;
+const _vz=document.getElementById('cfgVoiceZjm'); if(_vz) _vz.value=prefs.voices.zjm||'';
 document.getElementById('settingsTitle').textContent=!required?'⚙ AI 设置'
 :(!cfg.key?'🔑 先填 API 才能开始':'先告诉她们你是谁');
 document.getElementById('btnCloseCfg').style.display=required?'none':'';
@@ -2191,7 +2192,8 @@ prefs.ttsModel=document.getElementById('cfgTtsModel').value.trim()
 prefs.voices={ znyx:document.getElementById('cfgVoiceZnyx').value.trim(),
 cyjg:document.getElementById('cfgVoiceCyjg').value.trim(),
 ljy:document.getElementById('cfgVoiceLjy').value.trim(),
-ctrx:document.getElementById('cfgVoiceCtrx').value.trim() };
+ctrx:document.getElementById('cfgVoiceCtrx').value.trim(),
+zjm:(document.getElementById('cfgVoiceZjm')||{value:''}).value.trim() };
 voiceWarned={};
 savePrefs(); applyQuality();
 if (!prefs.voiceOn) stopVoice();
@@ -2203,7 +2205,7 @@ settingsRequired=false;
 };
 // 语音相关字段改动即自动保存，关设置不点保存也立即生效
 ['cfgVoiceOn','cfgTtsProvider','cfgTextLang','cfgVoiceLang','cfgTtsBase','cfgTtsKey','cfgTtsModel',
-'cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy','cfgVoiceCtrx'].forEach(id=>{
+'cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy','cfgVoiceCtrx','cfgVoiceZjm'].forEach(id=>{
 const el=document.getElementById(id);
 if (el){ el.addEventListener('change',syncVoicePrefsFromForm); el.addEventListener('input',syncVoicePrefsFromForm); }
 });
@@ -2410,7 +2412,7 @@ for (const m of VOICE_TARGET_MODELS) if (id.indexOf(m+'-')===0) return m;
 return '';
 }
 const AUDITION_TTS={zh:'你好呀。',ja:'こんにちは。',en:'Hello there.',ko:'안녕하세요.'};
-const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！',ctrx:'你好呀，我是陈天睿，戏剧社的导演！'};
+const AUDITION_LINES={znyx:'你好呀，我是张宁远。',cyjg:'你好呀，我是常一江。',ljy:'你好呀，我是李佳瑜！',ctrx:'你好呀，我是陈天睿，戏剧社的导演！',zjm:'你好呀，我是临云初晓。晨光正好。'};
 async function auditionVoice(charId, voiceId, btn){
 voiceId=String(voiceId||'').trim();
 if (!voiceId){ toast('先填或选一个音色，再试听'); return; }
@@ -2444,22 +2446,67 @@ document.querySelectorAll('.btnVoiceAudition').forEach(btn=>{
 btn.onclick=()=>auditionVoice(btn.dataset.char,
 document.getElementById(btn.dataset.target).value, btn);
 });
+
+/* ---- 音色自动识别填充：描述(voice_prompt/preview_text)或 ID 前缀里带角色名/代号，
+   拉到列表就自动填给对应角色，不用手动逐个选。临云初晓(zjm)先预留音色行。 ---- */
+const VOICE_CHAR_MATCH=[
+ {id:'znyx',name:'张宁远',input:'cfgVoiceZnyx',keys:['张宁远','znyx','zny']},
+ {id:'cyjg',name:'常一江',input:'cfgVoiceCyjg',keys:['常一江','cyjg','cyj']},
+ {id:'ljy',name:'李佳瑜',input:'cfgVoiceLjy',keys:['李佳瑜','ljy']},
+ {id:'ctrx',name:'陈天睿',input:'cfgVoiceCtrx',keys:['陈天睿','ctrx','ctr']},
+ {id:'zjm',name:'临云初晓',input:'cfgVoiceZjm',keys:['临云初晓','林云初晓','zjm','lycx']}];
+function voiceMatchChar(v){
+const hay=[v.voice_prompt,v.preview_text,v.name,v.voice_name,v.prefix,v.voice_id]
+.map(x=>String(x||'').toLowerCase()).join(' | ');
+let best=null,bestPos=1e9;
+for (const c of VOICE_CHAR_MATCH) for (const k of c.keys){
+const pos=hay.indexOf(k.toLowerCase());
+if (pos>=0 && pos<bestPos){ bestPos=pos; best=c; } }
+return best;
+}
+// voices 已按创建时间倒序：同角色多个匹配取最新一个；返回 {matched:[名字],missing:[名字]}
+function autoMatchVoices(voices){
+const got={};
+for (const v of voices){
+if (v.status && v.status!=='OK') continue;
+const c=voiceMatchChar(v);
+if (c && !got[c.id]) got[c.id]={char:c,voice:v};
+}
+const matched=[],missing=[];
+for (const c of VOICE_CHAR_MATCH){
+const g=got[c.id], el=document.getElementById(c.input);
+if (g && el){ el.value=String(g.voice.voice_id); matched.push(c.name); }
+else if (!el || !el.value.trim()) missing.push(c.name);
+}
+if (matched.length){
+const models=Object.values(got).map(g=>voiceModelOf(g.voice.voice_id)).filter(Boolean);
+if (models.length) document.getElementById('cfgTtsModel').value=models[0];
+syncVoicePrefsFromForm(); // 立即落盘，不用等点保存
+document.querySelectorAll('.voicePickList').forEach(list=>{
+const cur=(document.getElementById(list.dataset.target)||{value:''}).value.trim();
+list.querySelectorAll('.voiceItem').forEach(it=>
+it.classList.toggle('sel',it.dataset.voiceId===cur)); });
+}
+return {matched,missing};
+}
 const btnFetchVoices=document.getElementById('btnFetchVoices');
 function voiceStat(msg){
 const el=document.getElementById('voiceFetchStat');
 el.textContent=msg; el.style.display=msg?'block':'none';
 }
-btnFetchVoices.onclick=async()=>{
+let voiceFetchBusy=false, voiceAutoSig='';
+async function fetchVoices(auto){
+if (voiceFetchBusy) return;
 if (document.getElementById('cfgTtsProvider').value!=='bailian'){
-voiceStat('音色列表只支持阿里云百炼 CosyVoice，先把语音服务商切过去'); return;
+if (!auto) voiceStat('音色列表只支持阿里云百炼 CosyVoice，先把语音服务商切过去'); return;
 }
 const base=(document.getElementById('cfgTtsBase').value.trim()||'https://dashscope.aliyuncs.com')
 .replace(/\/+$/,'').replace(/\/(compatible-mode\/v1|api\/v1)$/,'');
 const key=cleanApiKey(document.getElementById('cfgTtsKey').value)
 ||cleanApiKey(document.getElementById('cfgKey').value);
-if (!key){ voiceStat('先填语音 API Key（或上面的 API Key），再获取音色列表'); document.getElementById('cfgTtsKey').focus(); return; }
-btnFetchVoices.disabled=true;
-voiceStat('拉取音色列表中…');
+if (!key){ if (!auto){ voiceStat('先填语音 API Key（或上面的 API Key），再获取音色列表'); document.getElementById('cfgTtsKey').focus(); } return; }
+voiceFetchBusy=true; btnFetchVoices.disabled=true;
+voiceStat(auto?'填好 API 了，自动识别音色中…':'拉取音色列表中…');
 try{
 const voices=[]; const seen={};
 for (let page=0; page<5; page++){
@@ -2518,14 +2565,20 @@ list.querySelectorAll('.voiceItem').forEach(it=>
 it.classList.toggle('sel',it.dataset.voiceId===cur));
 list.style.display='block';
 });
-if (voices.length===1){
+const am=autoMatchVoices(voices);
+if (voices.length===1 && !am.matched.length){
 const id=String(voices[0].voice_id);
-['cfgVoiceZnyx','cfgVoiceCyjg','cfgVoiceLjy','cfgVoiceCtrx'].forEach(i=>document.getElementById(i).value=id);
+VOICE_CHAR_MATCH.forEach(c=>{ const el=document.getElementById(c.input); if(el) el.value=id; });
+syncVoicePrefsFromForm();
 document.querySelectorAll('.voicePickList .voiceItem').forEach(it=>
 it.classList.toggle('sel',it.dataset.voiceId===id));
-voiceStat('已获取 1 个音色，完整 ID 已自动填给四个人，点每行「试听」听听；保存设置后生效');
+voiceStat('已获取 1 个音色，描述里没认出名字，完整 ID 已自动填给所有人，点每行「试听」听听');
+}else if (am.matched.length){
+voiceStat('已自动识别填充：'+am.matched.join('、')+' ✓'
++(am.missing.length?'；还没认出：'+am.missing.join('、')+'（描述里带上名字再拉一次就能认，或在下方列表手动选）':'，全齐了')
++'。点每行「试听」确认，改动已自动保存');
 }else{
-voiceStat('已获取 '+voices.length+' 个音色：列表只显示描述摘要，分不清点每项「试听」，点描述选中填入；保存设置后生效');
+voiceStat('已获取 '+voices.length+' 个音色，但描述里没认出角色名：列表只显示描述摘要，分不清点每项「试听」，点描述选中填入');
 }
 }catch(e){
 const msg=(e instanceof TypeError)
@@ -2533,9 +2586,29 @@ const msg=(e instanceof TypeError)
 :String(e&&e.message||e);
 voiceStat('拉取失败：'+msg);
 }finally{
-btnFetchVoices.disabled=false;
+voiceFetchBusy=false; btnFetchVoices.disabled=false;
 }
-};
+}
+btnFetchVoices.onclick=()=>fetchVoices(false);
+// 填完语音 API（Key/Base 改动停稳 900ms）自动拉一波识别填充；同一 Key+Base 只自动拉一次，手动按钮可重拉
+let voiceAutoTimer=null;
+function scheduleAutoVoices(){
+clearTimeout(voiceAutoTimer);
+voiceAutoTimer=setTimeout(()=>{
+const key=cleanApiKey(document.getElementById('cfgTtsKey').value)
+||cleanApiKey(document.getElementById('cfgKey').value);
+const base=document.getElementById('cfgTtsBase').value.trim();
+if (document.getElementById('cfgTtsProvider').value!=='bailian' || key.length<10) return;
+const sig=base+'|'+key.length+'|'+key.slice(-4);
+if (sig===voiceAutoSig) return;
+voiceAutoSig=sig;
+fetchVoices(true);
+},900);
+}
+['cfgTtsKey','cfgTtsBase','cfgKey'].forEach(id=>{
+const el=document.getElementById(id);
+if (el){ el.addEventListener('input',scheduleAutoVoices); el.addEventListener('change',scheduleAutoVoices); }
+});
 function startGame(){
 started=true;
 document.body.classList.add('started');
