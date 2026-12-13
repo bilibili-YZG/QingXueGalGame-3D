@@ -383,6 +383,9 @@ scene.add(zebra);
 /* ---- 建筑 ---- */
 const SHOPS = ['常家豆浆铺','学院路书店','便利店','面包房','文具店','奶茶店','眼镜店','花店','面馆','照相馆'];
 const shopSpots=[]; // {name,x,z} 供进店互动
+// 真模型建筑段位(文具店/米白三层小楼,正面朝街摆在低模楼前):该段不挂程序化招牌/玻璃,免穿帮
+const MODEL_ZONES=[{side:-1,z:6,w:5.4},{side:1,z:-30,w:5.4},{side:1,z:14,w:7.5},{side:-1,z:-26,w:7.5}];
+shopSpots.push({name:'文具店',x:-7.55,z:6},{name:'文具店',x:7.55,z:-30});
 function buildingTexture(base, litRatio){
 return canvasTex(256,512,(g,w,h)=>{
 g.fillStyle=base; g.fillRect(0,0,w,h);
@@ -413,8 +416,9 @@ const b = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),
 [sideMat,sideMat,roofMat,roofMat,sideMat,sideMat]);
 b.position.set(side*(8.4+width/2), height/2, z+depth/2);
 b.castShadow = false; b.receiveShadow = true; scene.add(b); // 建筑投影会罩住整条街，只接收
-// 一层店铺招牌
-if (Math.random()<.85){
+// 一层店铺招牌(真模型建筑段跳过)
+const inModelZone=MODEL_ZONES.some(mz=>mz.side===side&&z<mz.z+mz.w/2&&z+depth>mz.z-mz.w/2);
+if (!inModelZone && Math.random()<.85){
 const name = SHOPS[shopIdx++ % SHOPS.length];
 const signTex = canvasTex(512,96,(g,w,h)=>{
 const hues=['#8a3b5e','#31556e','#6e4a2f','#3f6e4a','#5b3a7d','#7d3a3a'];
@@ -1114,6 +1118,27 @@ scene.add(m);
 window.__propsReady=(window.__propsReady||0)+1;
 },undefined,err=>console.warn('道具模型加载失败',url,err));
 }
+// 真模型建筑:正面(+Z)朝街,左排ry=PI/2面朝+X/右排ry=-PI/2面朝-X,门面贴人行道外缘x=±8.28
+function loadBuilding(url,targetH,spots){
+gltfLoader.load(url,gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=targetH/Math.max(size.y,0.001), depth=size.z*sc;
+for (const [side,z] of spots){
+const m=new THREE.Group(); const inner=proto.clone(true);
+inner.position.set(-center.x,-box.min.y,-center.z); m.add(inner);
+m.scale.setScalar(sc);
+m.rotation.y=side<0?Math.PI/2:-Math.PI/2;
+m.position.set(side*(8.28+depth/2), 0.02, z);
+scene.add(m); (window.__buildingObjs=window.__buildingObjs||[]).push(m);
+}
+window.__buildingsReady=(window.__buildingsReady||0)+1;
+},undefined,err=>console.warn('建筑模型加载失败',url,err));
+}
+loadBuilding('assets/models/stationery.glb',9,[[-1,6],[1,-30]]); // 文具店:左z=6/右z=-30
+loadBuilding('assets/models/cream-building.glb',9.5,[[1,14],[-1,-26]]); // 米白三层小楼:右z=14/左z=-26
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
 // 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
 // 第一组 z=-3.8:避开右侧路灯 z=-6(旧 z=-5.4 桌贴杆、凳 z=-6.15 灯杆直接插进凳子)
@@ -1344,12 +1369,24 @@ piles.receiveShadow=true; scene.add(piles);
 window.__plazaEdge={rim:rimAngles.length,border:borderPts.length,piles:pilePts.length,glows:edgeGlows.length,plazaY:PLAZA_Y};
 }
 // 大樱花:街边小树2.6倍,高约9.4m
-const big=makeSakura(9.4); big.position.set(PLAZA.x,PLAZA_Y,PLAZA.z);
+const big=new THREE.Group(); big.position.set(PLAZA.x,PLAZA_Y,PLAZA.z);
 big.userData={x:PLAZA.x,z:PLAZA.z,shake:0,r:2.75,kind:'sakura'};
 const blob=new THREE.Mesh(new THREE.CircleGeometry(3.4,32),
 new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.30,depthWrite:false}));
 blob.rotation.x=-Math.PI/2; blob.position.y=0.015; big.add(blob);
 scene.add(big); treeGroups.push(big); window.__plazaSakura=big;
+// 广场大樱花换真模型(新樱花树GLB粉花团,高10.4m冠宽约11.7m),加载失败回退程序化粉花球
+gltfLoader.load('assets/models/sakura-big.glb',gltf=>{
+const m=gltf.scene;
+m.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(m);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=10.4/Math.max(size.y,0.001);
+m.scale.setScalar(sc);
+m.position.set(-center.x*sc,-box.min.y*sc-0.12,-center.z*sc); // 根部埋进花坛土里
+big.add(m); window.__plazaSakuraReady=true;
+},undefined,err=>{ console.warn('广场樱花模型加载失败,回退程序化',err);
+big.add(makeSakura(9.4)); window.__plazaSakuraReady=true; });
 // 花坛围边:石圈+土+小花
 const soil=new THREE.Mesh(new THREE.CylinderGeometry(2.75,2.85,0.34,36),
 new THREE.MeshStandardMaterial({color:0x5a4234,roughness:1}));
