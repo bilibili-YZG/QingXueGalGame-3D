@@ -384,8 +384,12 @@ scene.add(zebra);
 const SHOPS = ['常家豆浆铺','学院路书店','便利店','面包房','文具店','奶茶店','眼镜店','花店','面馆','照相馆'];
 const shopSpots=[]; // {name,x,z} 供进店互动
 // 真模型建筑段位(文具店/米白三层小楼,正面朝街摆在低模楼前):该段不挂程序化招牌/玻璃,免穿帮
-const MODEL_ZONES=[{side:-1,z:6,w:5.4},{side:1,z:-30,w:5.4},{side:1,z:14,w:7.5},{side:-1,z:-26,w:7.5}];
-shopSpots.push({name:'文具店',x:-7.55,z:6},{name:'文具店',x:7.55,z:-30});
+const MODEL_ZONES=[{side:-1,z:6,w:5.4},{side:1,z:-30,w:5.4},{side:1,z:14,w:7.5},{side:-1,z:-26,w:7.5},
+{side:-1,z:-44,w:5.6},{side:-1,z:-36,w:7.6},{side:-1,z:-14,w:6.0},{side:-1,z:31,w:7.3},
+{side:1,z:-17,w:7.6},{side:1,z:0.5,w:6.5},{side:1,z:25,w:6.0}];
+shopSpots.push({name:'文具店',x:-7.55,z:6},{name:'文具店',x:7.55,z:-30},
+{name:'学院路书店',x:-7.55,z:-36},{name:'宠物店',x:-7.55,z:31},
+{name:'商店',x:7.55,z:-17},{name:'常家豆浆铺',x:7.55,z:0.5});
 function buildingTexture(base, litRatio){
 return canvasTex(256,512,(g,w,h)=>{
 g.fillStyle=base; g.fillRect(0,0,w,h);
@@ -414,7 +418,9 @@ const sideMat = new THREE.MeshStandardMaterial({map:tex, roughness:.92});
 const roofMat = new THREE.MeshStandardMaterial({color:0x3a3049, roughness:1});
 const b = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),
 [sideMat,sideMat,roofMat,roofMat,sideMat,sideMat]);
-b.position.set(side*(8.4+width/2), height/2, z+depth/2);
+const inZone0=MODEL_ZONES.some(mz=>mz.side===side&&z<mz.z+mz.w/2&&z+depth>mz.z-mz.w/2);
+// 真模型段:低模楼退到9.7作背景,免门面凹进的模型被低模楼面吞掉只露一条缝
+b.position.set(side*((inZone0?9.7:8.4)+width/2), height/2, z+depth/2);
 b.castShadow = false; b.receiveShadow = true; scene.add(b); // 建筑投影会罩住整条街，只接收
 // 一层店铺招牌(真模型建筑段跳过)
 const inModelZone=MODEL_ZONES.some(mz=>mz.side===side&&z<mz.z+mz.w/2&&z+depth>mz.z-mz.w/2);
@@ -471,15 +477,12 @@ gr.addColorStop(0,'rgba(255,214,150,.95)'); gr.addColorStop(.35,'rgba(255,180,10
 gr.addColorStop(1,'rgba(255,160,80,0)');
 g.fillStyle=gr; g.fillRect(0,0,128,128);
 });
-const lampBulbs=[], lampGlows=[], lampLights=[], lampSpots=[], treeGroups=[], edgeGlows=[]; // edgeGlows=广场边缘地灯光晕(小号,applyEnv单独调)
+const lampBulbs=[], lampGlows=[], lampLights=[], lampSpots=[], treeGroups=[], edgeGlows=[], streetLampGroups=[], plazaLampGroups=[]; // edgeGlows=广场边缘地灯光晕(小号,applyEnv单独调)
 {
 const poleMat = new THREE.MeshStandardMaterial({color:0x2e2a3a, roughness:.6, metalness:.5});
 for (let z=-42; z<=42; z+=12) for (const s of [-1,1]){ if(s>0&&z>36) continue;
-const g = new THREE.Group();
-const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.6,8), poleMat);
-pole.position.y=2.3; pole.castShadow=true; g.add(pole);
-const arm = new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,1.5,8), poleMat);
-arm.rotation.z = s*Math.PI/2.25; arm.position.set(-s*.62,4.62,0); arm.castShadow=true; g.add(arm);
+const g = new THREE.Group(); // 灯杆换真模型路灯(道具段加载),灯泡/光晕保留发光开关
+streetLampGroups.push({g,s});
 const bulb = new THREE.Mesh(new THREE.SphereGeometry(.17,14,12),
 new THREE.MeshBasicMaterial({color:0xffe2ae}));
 bulb.position.set(-s*1.28,4.78,0); g.add(bulb); lampBulbs.push(bulb);
@@ -488,26 +491,8 @@ glow.scale.set(1.9,1.9,1); glow.position.copy(bulb.position); g.add(glow); lampG
 g.position.set(s*7.7,0.14,z + (s>0?6:0));
 scene.add(g); lampSpots.push({x:s*7.7,z:z+(s>0?6:0),bulb,glow,on:true});
 }
-const trunkMat = new THREE.MeshStandardMaterial({color:0x4a3828, roughness:1});
-const leafMats = [0x4e6e4a,0x5d7a4c,0x6e7a45,0x7a6a45].map(c=>
-new THREE.MeshStandardMaterial({color:c, roughness:1, flatShading:true}));
 // 树位写死在两盏路灯正中间（路灯:左 z=-36..36/12,右错6），与路灯/豆浆铺桌椅/售货机全错开，防穿模
-const TREE_SPOTS={ '-1':[-36,-12,0,36], '1':[-30,-18,18] }; // 两灯正中间;其余段位让给樱花树/长椅/学习角/豆浆铺桌椅,防穿模
-for (const s of [-1,1]) for (const z of TREE_SPOTS[String(s)]){
-const g=new THREE.Group();
-const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.17,3.0,7),trunkMat);
-trunk.position.y=1.5; trunk.castShadow=true; g.add(trunk); // 树干伸进树冠，杜绝悬空分离
-for(let i=0;i<4;i++){
-const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1.08-Math.random()*.22,1),
-leafMats[(Math.random()*leafMats.length)|0]);
-blob.position.set((Math.random()-.5)*.7, 2.55+Math.random()*.55, (Math.random()-.5)*.7); // 冠底压到树干上段并互相重叠
-blob.castShadow=true; g.add(blob);
-}
-// 树干挪到人行道中段 x=±6.55(原±7.7贴墙):树冠团半径≤1.08+横向偏移≤0.35,最远伸到7.98,
- // 距建筑外缘8.4还有0.42m,摇树晃动(顶端横移≤0.13)也不穿墙;路侧冠缘≥5.12不压马路
-g.position.set(s*6.55,0.14,z); g.userData={x:s*6.55,z,shake:0,kind:'green'};
-scene.add(g); treeGroups.push(g);
-}
+const TREE_SPOTS={ '-1':[-36,-12,0,36], '1':[-30,-18,18] }; // 真模型街边小树在道具段统一加载
 }
 
 /* ================= 昼夜与天气 ================= */
@@ -1077,25 +1062,9 @@ applyCharMode(); applyFaceTex(o);
 
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
-// 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
+// 豆浆铺真模型在 +x 侧 z=0.5（常一江家,loadBuilding soyhouse），桌椅摆门口
 const PROP_OBSTACLES=[[7.65,-4.6],[7.65,5.4],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[7.85,30],[-6.0,15],[6.0,-21],[0,54],
 [-6.55,-36],[-6.55,-12],[-6.55,0],[-6.55,36],[6.55,-30],[6.55,-18],[6.55,18]]; // 溜达选点避让(桌椅/售货机/自行车/长椅/学习角/樱花树/低模行道树,树干挪进人行道后防人物穿干)
-{
-const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
-g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
-g.fillStyle='#ffeec9'; g.font='bold 52px "PingFang SC","Microsoft YaHei",sans-serif';
-g.textAlign='center'; g.textBaseline='middle'; g.fillText('常家豆浆铺',w/2,h/2+2); });
-const sign=new THREE.Mesh(new THREE.PlaneGeometry(7.6,1.05),new THREE.MeshBasicMaterial({map:signTex}));
-sign.position.set(8.30,3.1,0.5); sign.rotation.y=-Math.PI/2; scene.add(sign);
-const glassTex=canvasTex(256,128,(g,w,h)=>{ const gr=g.createLinearGradient(0,0,0,h);
-gr.addColorStop(0,'#e8a86b'); gr.addColorStop(1,'#9a5f46'); g.fillStyle=gr; g.fillRect(0,0,w,h);
-g.fillStyle='rgba(70,40,50,.55)'; for(let i=0;i<5;i++) g.fillRect(14+i*50,58+((i*37)%26),30,70);
-g.fillStyle='rgba(255,240,200,.5)'; g.fillRect(0,10,w,16);
-g.strokeStyle='rgba(40,26,40,.9)'; g.lineWidth=7; g.strokeRect(0,0,w,h);
-for(let i=1;i<4;i++){ g.beginPath(); g.moveTo(i*w/4,0); g.lineTo(i*w/4,h); g.stroke(); } });
-const glass=new THREE.Mesh(new THREE.PlaneGeometry(7.2,2.3),new THREE.MeshBasicMaterial({map:glassTex}));
-glass.position.set(8.33,1.3,0.5); glass.rotation.y=-Math.PI/2; scene.add(glass);
-}
 // 道具模型归一：按目标高度缩放、XZ 居中、脚底落人行道面 y=0.14，投/收阴影
 function loadProp(url,targetH,spots){
 gltfLoader.load(url,gltf=>{
@@ -1104,14 +1073,14 @@ proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
 const box=new THREE.Box3().setFromObject(proto);
 const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
 const sc=targetH/Math.max(size.y,0.001);
-for (const [x,z,ry] of spots){
+for (const [x,z,ry,yb] of spots){
 const m=proto.clone(true);
 // 接触影贴地（真实投影之外保贴地感）
 const blob=new THREE.Mesh(new THREE.CircleGeometry(Math.max(size.x,size.z)*sc*0.62,24),
 new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.32,depthWrite:false}));
-blob.rotation.x=-Math.PI/2; blob.position.set(x,0.155,z); scene.add(blob);
+blob.rotation.x=-Math.PI/2; blob.position.set(x,(yb??0.14)+0.015,z); scene.add(blob);
 m.scale.setScalar(sc);
-m.position.set(x-center.x*sc,0.14-box.min.y*sc,z-center.z*sc);
+m.position.set(x-center.x*sc,(yb??0.14)-box.min.y*sc,z-center.z*sc);
 m.rotation.y=ry||0;
 scene.add(m);
 }
@@ -1139,6 +1108,44 @@ window.__buildingsReady=(window.__buildingsReady||0)+1;
 }
 loadBuilding('assets/models/stationery.glb',9,[[-1,6],[1,-30]]); // 文具店:左z=6/右z=-30
 loadBuilding('assets/models/cream-building.glb',9.5,[[1,14],[-1,-26]]); // 米白三层小楼:右z=14/左z=-26
+loadBuilding('assets/models/bookstore.glb',9,[[-1,-36]]); // 书店左z=-36
+loadBuilding('assets/models/petshop.glb',8.5,[[-1,31]]); // 宠物店左z=31
+loadBuilding('assets/models/apartment.glb',12.5,[[-1,-14],[1,25]]); // 公寓左z=-14/右z=25
+loadBuilding('assets/models/guardhouse.glb',4.6,[[-1,-44]]); // 门卫室左z=-44
+loadBuilding('assets/models/shop.glb',8.5,[[1,-17]]); // 商店右z=-17(售货机门口)
+loadBuilding('assets/models/soyhouse.glb',7.5,[[1,0.5]]); // 豆浆铺右z=0.5(桌椅门口)
+// 真模型路灯:臂朝马路(模型臂伸向本地-X,左排转PI),高5.2m,灯泡光晕开关保留
+gltfLoader.load('assets/models/streetlamp.glb',gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=5.2/Math.max(size.y,0.001);
+for (const {g,s} of streetLampGroups){
+const inner=proto.clone(true);
+inner.position.set(-0.21,-box.min.y,-center.z); // 灯杆本体对齐灯位
+const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
+wrap.rotation.y=s<0?Math.PI:0;
+g.add(wrap);
+}
+window.__streetLampsReady=true;
+},undefined,err=>console.warn('路灯模型加载失败',err));
+// 真模型庭院灯:广场4盏双头,高3.6m,双头轴向切线
+gltfLoader.load('assets/models/gardenlamp.glb',gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=3.6/Math.max(size.y,0.001);
+for (const {g,a} of plazaLampGroups){
+const inner=proto.clone(true);
+inner.position.set(-center.x,-box.min.y,-center.z);
+const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
+wrap.rotation.y=-a;
+g.add(wrap);
+}
+window.__gardenLampsReady=true;
+},undefined,err=>console.warn('庭院灯模型加载失败',err));
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
 // 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
 // 第一组 z=-3.8:避开右侧路灯 z=-6(旧 z=-5.4 桌贴杆、凳 z=-6.15 灯杆直接插进凳子)
@@ -1228,14 +1235,36 @@ inst.castShadow=true; g.add(inst);
 });
 return g;
 }
-// 路边都是普通绿树,樱花只在广场大树(用户纠正):这两棵换绿叶冠,位置不变不穿墙
+// 路边都是普通绿树,樱花只在广场大树(用户纠正):全部换真模型街边小树,摇树落绿叶
 const GREEN_SPOTS=[[-6.0,15],[6.0,-21]];
-for (const [x,z] of GREEN_SPOTS){
-const g=makeSakura(3.6,true); g.position.set(x,0.14,z); g.userData={x,z,shake:0,r:0.35,kind:'green'};
+{
+const spots=[];
+for (const sd of [-1,1]) for (const z of (sd<0?[-36,-12,0,36]:[-30,-18,18])) spots.push([sd*6.35,z]); // TREE_SPOTS同表
+for (const [x,z] of GREEN_SPOTS) spots.push([x,z]);
+const groups=spots.map(([x,z],i)=>{
+const g=new THREE.Group(); g.position.set(x,0.14,z);
+g.userData={x,z,shake:0,r:0.35,kind:'green'};
 const blob=new THREE.Mesh(new THREE.CircleGeometry(1.15,24),
 new THREE.MeshBasicMaterial({map:blobShadowTex,transparent:true,opacity:0.30,depthWrite:false}));
 blob.rotation.x=-Math.PI/2; blob.position.y=0.015; g.add(blob);
-scene.add(g); treeGroups.push(g);
+scene.add(g); treeGroups.push(g); return g;
+});
+gltfLoader.load('assets/models/street-tree.glb',gltf=>{
+const proto=gltf.scene;
+proto.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; } });
+const box=new THREE.Box3().setFromObject(proto);
+const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+const sc=4.4/Math.max(size.y,0.001); // 高4.4m,冠宽约4.2m,转角错开防冠穿墙(最远约8.15<8.4)
+groups.forEach((g,i)=>{
+const inner=proto.clone(true);
+inner.position.set(-center.x,-box.min.y,-center.z);
+const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
+wrap.rotation.y=(i%2?0.6:-0.6)+(i%3)*0.15;
+g.add(wrap);
+});
+window.__streetTreesReady=true;
+},undefined,err=>{ console.warn('街边小树模型加载失败,回退程序化绿树',err);
+groups.forEach(g=>g.add(makeSakura(3.6,true))); window.__streetTreesReady=true; });
 }
 window.__sakuraReady=true;
 // 长椅:左侧人行道两张,靠店面朝马路(ry=PI/2 椅长沿街),可坐
@@ -1408,35 +1437,25 @@ const sc=0.8+Math.random()*0.7; dummy.scale.set(sc,sc,sc);
 dummy.updateMatrix(); inst.setMatrixAt(i,dummy.matrix); }
 scene.add(inst);
 });
-// 程序化长椅4张朝向大树,可坐(登记BENCH_SPOTS带坐点)
-const woodMat=new THREE.MeshStandardMaterial({color:0x9a6b4a,roughness:.85});
+// 广场长椅4张换模型长椅(bench.glb)朝向大树,可坐(登记BENCH_SPOTS带坐点)
 const ironMat=new THREE.MeshStandardMaterial({color:0x3a3448,roughness:.6,metalness:.5});
+{
+const spots=[];
 for (const deg of [35,125,215,305]){
 const a=deg*Math.PI/180, bx=PLAZA.x+Math.cos(a)*6.6, bz=PLAZA.z+Math.sin(a)*6.6;
-const bench=new THREE.Group(); bench.position.set(bx,PLAZA_Y,bz);
-bench.rotation.y=Math.atan2(PLAZA.x-bx,PLAZA.z-bz); // 椅面朝大树
-for(let i=0;i<3;i++){ const slat=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.07,0.15),woodMat);
-slat.position.set(0,0.46,-0.17+i*0.17); slat.castShadow=true; bench.add(slat); }
-for(let i=0;i<2;i++){ const back=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.14,0.06),woodMat);
-back.position.set(0,0.72+i*0.24,-0.30-i*0.03); back.rotation.x=-0.16; back.castShadow=true; bench.add(back); }
-for (const sx of [-0.82,0.82]){ const leg=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.46,0.5),ironMat);
-leg.position.set(sx,0.23,0); leg.castShadow=true; bench.add(leg);
-const post=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.62,0.08),ironMat);
-post.position.set(sx,0.72,-0.31); post.rotation.x=-0.16; bench.add(post); }
-scene.add(bench);
+spots.push([bx,bz,Math.atan2(PLAZA.x-bx,PLAZA.z-bz),PLAZA_Y]); // 椅面朝大树
 BENCH_SPOTS.push([bx,bz,bx-Math.cos(a)*0.1,bz-Math.sin(a)*0.1]);
+}
+loadProp('assets/models/bench.glb',0.9,spots);
 }
 // 广场路灯4盏(登记lampSpots可开关)
 for (const deg of [45,135,225,315]){ // 对角放灯,不挡广场入口
 const a=deg*Math.PI/180, lx=PLAZA.x+Math.cos(a)*9.6, lz=PLAZA.z+Math.sin(a)*9.6;
-const g=new THREE.Group(); g.position.set(lx,PLAZA_Y,lz);
-const pole=new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.6,8),ironMat);
-pole.position.y=2.3; pole.castShadow=true; g.add(pole);
+const g=new THREE.Group(); g.position.set(lx,PLAZA_Y,lz); // 灯杆换真模型庭院灯,灯泡/光晕保留
+plazaLampGroups.push({g,a});
 const bulb=new THREE.Mesh(new THREE.SphereGeometry(.19,14,12),
 new THREE.MeshBasicMaterial({color:0xffe2ae}));
-bulb.position.y=4.72; g.add(bulb); lampBulbs.push(bulb);
-const cap=new THREE.Mesh(new THREE.ConeGeometry(.34,.3,10),ironMat);
-cap.position.y=4.98; g.add(cap);
+bulb.position.y=3.05; g.add(bulb); lampBulbs.push(bulb);
 const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex,transparent:true,depthWrite:false}));
 glow.scale.set(2.1,2.1,1); glow.position.copy(bulb.position); g.add(glow); lampGlows.push(glow);
 scene.add(g); lampSpots.push({x:lx,z:lz,bulb,glow,on:true});
@@ -2313,7 +2332,7 @@ const drinkCan=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.13,14),
 new THREE.MeshStandardMaterial({color:0xe04a5a,roughness:0.35,metalness:0.5}));
 drinkCan.visible=false; drinkCan.castShadow=true; scene.add(drinkCan); let canT=0;
 const STOOL_SPOTS=[[7.65,-5.35],[7.65,-3.85],[6.95,-4.6],[7.65,4.65],[7.65,6.15],[6.95,5.4]];
-const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆'};
+const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆','宠物店':'一包猫条','商店':'一瓶冰可乐'};
 function nearestInteract(){
 if (!started||talkingTo) return null;
 if (riding) return {kind:'bikeOff',d:0,label:'E 下车🚲 · B 按铃铛🔔'};
