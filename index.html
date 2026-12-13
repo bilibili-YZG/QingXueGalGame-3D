@@ -9,7 +9,7 @@
   html,body{width:100%;height:100%;height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;overflow:hidden;overscroll-behavior:none;background:#1a1426;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;user-select:none}
   #scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
   #scene canvas{width:100%!important;height:100%!important;touch-action:none}
-  body:not(.started) #topBtns,body:not(.started) #affPanel{display:none}
+  body:not(.started) #topBtns,body:not(.started) #affPanel,body:not(.started) #guiltPanel{display:none}
   canvas{display:block}
   /* 人物名字牌 */
   .nameplate{position:fixed;transform:translate(-50%,-100%);width:max-content;white-space:nowrap;pointer-events:none;text-align:center;z-index:5;transition:opacity .18s}
@@ -28,6 +28,15 @@
   .affRow .val{width:30px;text-align:right;color:#ffd7e4;font-variant-numeric:tabular-nums}
   .affFloat{position:absolute;right:0;top:-4px;color:#ff9ec0;font-weight:800;font-size:14px;pointer-events:none;animation:floatUp 1.4s ease-out forwards;text-shadow:0 1px 3px #000}
   @keyframes floatUp{to{transform:translateY(-26px);opacity:0}}
+  .affSec{font-size:11px;letter-spacing:2px;color:#b9a3e6;margin:5px 0 2px;font-weight:600}
+  .affSec:first-child{margin-top:0}
+  .affDiv{border-top:1px dashed rgba(200,170,255,.3);margin:6px 0 2px}
+  /* 罪恶值单独边角小条:左上角按钮下方,不占画面中间 */
+  #guiltPanel{position:fixed;top:64px;left:12px;z-index:20;background:rgba(24,16,42,.6);border:1px solid rgba(255,120,90,.4);border-radius:999px;padding:5px 12px;backdrop-filter:blur(6px);display:flex;align-items:center;gap:7px;font-size:12px;color:#ffd9c4;pointer-events:none}
+  #guiltPanel .bar{width:64px;height:6px;background:rgba(255,255,255,.16);border-radius:3px;overflow:hidden}
+  #guiltPanel .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff9040,#ff3040);border-radius:3px;transition:width .6s}
+  #guiltPanel .val{font-variant-numeric:tabular-nums;min-width:20px;text-align:right}
+  @media (max-height:500px) and (orientation:landscape){ #guiltPanel{top:calc(50px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));padding:4px 10px;font-size:11px} #guiltPanel .bar{width:48px} }
   /* 设置按钮 */
   #topBtns{position:fixed;top:12px;left:12px;z-index:20;display:flex;gap:8px}
   #topBtns button{background:rgba(24,16,42,.66);border:1px solid rgba(200,170,255,.35);color:#e8dcff;border-radius:10px;padding:7px 14px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px)}
@@ -282,6 +291,7 @@
   <h4>💗 好感度</h4>
   <div id="affRows"></div>
 </div>
+<div id="guiltPanel"></div>
 
 <div id="toast"></div>
 
@@ -549,6 +559,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261213z3"></script>
+<script type="module" src="js/main.js?v=20261213z4"></script>
 </body>
 </html>

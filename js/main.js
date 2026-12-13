@@ -181,7 +181,135 @@ function t(zh){ const lang=langOf(prefs.textLang); if (lang==='zh') return zh;
 if (lang==='zh-Hant') return s2t(zh);
 if (UI_I18N2[lang] && UI_I18N2[lang][zh]) return UI_I18N2[lang][zh];
 const e=UI_I18N[zh]; if (!e) return zh;
+if (typeof DYN_I18N!=='undefined' && DYN_I18N[zh]) return DYN_I18N[zh][{ja:0,en:1,ko:2,fr:3,de:4,es:5,ru:6}[lang]]||zh;
 return {ja:e[0],en:e[1],ko:e[2]}[lang]||e[1]; }
+/* 动态提醒/提示文本翻译（toast、互动提示、体力类提醒等）：模板 {0}{1} 为名字/数字占位。
+   顺序 [ja,en,ko,fr,de,es,ru]；繁体走 s2t。静态界面漏译项也补在这里，t() 一并查。 */
+const DYN_I18N={
+'没体力了，喘口气…':['スタミナ切れ、少し休んで…','Out of stamina, catch your breath…','체력이 다했어요, 잠시 쉬어요…','Plus d’endurance, reprends ton souffle…','Keine Ausdauer mehr, verschnauf kurz…','Sin resistencia, respira un poco…','Выносливость кончилась, передохни…'],
+'🥤 咕咚咕咚喝完，体力恢复了':['🥤 ごくごく飲んでスタミナ回復','🥤 Glug glug, stamina restored','🥤 꿀꺽꿀꺽, 체력 회복','🥤 Glou glou, endurance restaurée','🥤 Schluck schluck, Ausdauer wieder da','🥤 Glup glup, resistencia recuperada','🥤 Буль-буль, выносливость восстановлена'],
+'🥤 没饮料了':['🥤 飲み物がない','🥤 No drinks left','🥤 음료가 없어요','🥤 Plus de boisson','🥤 Keine Getränke mehr','🥤 No quedan bebidas','🥤 Напитков не осталось'],
+'🏃 奔跑锁定，再点一次解锁':['🏃 ダッシュ固定、もう一度タップで解除','🏃 Run locked, tap again to unlock','🏃 달리기 잠금, 다시 탭하면 해제','🏃 Course verrouillée, touchez pour déverrouiller','🏃 Rennen gesperrt, erneut tippen zum Lösen','🏃 Carrera bloqueada, toca para desbloquear','🏃 Бег зафиксирован, нажми ещё раз, чтобы снять'],
+'奔跑解锁':['ダッシュ解除','Run unlocked','달리기 잠금 해제','Course déverrouillée','Rennen gelöst','Carrera desbloqueada','Бег снят'],
+'你站了起来':['立ち上がった','You stood up','일어섰어요','Tu te lèves','Du bist aufgestanden','Te levantaste','Ты встал(а)'],
+'😡 罪恶值满了！所有人和动物都围过来揍你了！':['😡 罪悪値MAX！みんなと動物が殴りに来た！','😡 Guilt maxed! Everyone and every animal is coming to beat you up!','😡 죄악 수치가 가득! 모두와 동물이 때리러 와요!','😡 Culpabilité au max ! Tout le monde et les animaux viennent te tabasser !','😡 Schuld am Anschlag! Alle und jedes Tier kommen, um dich zu verprügeln!','😡 ¡Culpa al máximo! Todos y los animales vienen a golpearte','😡 Вина на максимуме! Все и все животные идут тебя бить!'],
+'走近一点再和{0}说话吧':['もう少し近づいて{0}と話そう','Move closer to talk to {0}','조금 더 다가가서 {0}와 이야기해요','Approche-toi pour parler à {0}','Geh näher ran, um mit {0} zu reden','Acércate para hablar con {0}','Подойди ближе, чтобы поговорить с {0}'],
+'🌭 买了香肠收进背包（共{0}根）':['🌭 ソーセージを買ってバッグへ（計{0}本）','🌭 Bought a sausage, in your bag ({0} total)','🌭 소시지를 사서 가방에 넣었어요(총 {0}개)','🌭 Saucisse achetée, dans le sac ({0} au total)','🌭 Wurst gekauft, in die Tasche ({0} insgesamt)','🌭 Salchicha comprada, a la mochila ({0} en total)','🌭 Купил(а) сосиску, в рюкзак (всего {0})'],
+'🎒 买了{0}收进背包（共{1}件），聊天时点「送礼物」当面送':['🎒 {0}を買ってバッグへ（計{1}点）、会話中に「プレゼント」で直接渡そう','🎒 Bought {0}, in your bag ({1} total); give it in person via “Gift” while chatting','🎒 {0}을(를) 사서 가방에 넣었어요(총 {1}개), 대화 중 「선물」로 직접 주세요','🎒 {0} acheté, dans le sac ({1} au total) ; offre-le en personne via « Cadeau » en discutant','🎒 {0} gekauft, in die Tasche ({1} insgesamt); beim Chatten per „Geschenk“ persönlich übergeben','🎒 Compraste {0}, a la mochila ({1} en total); entrégalo en persona con «Regalo» al chatear','🎒 Купил(а) {0}, в рюкзак (всего {1}); вручи лично через «Подарок» в разговоре'],
+'🔫 背包里已经有一把手枪了':['🔫 バッグにもう拳銃がある','🔫 You already have a pistol in your bag','🔫 가방에 이미 권총이 있어요','🔫 Tu as déjà un pistolet dans le sac','🔫 Du hast schon eine Pistole in der Tasche','🔫 Ya tienes una pistola en la mochila','🔫 В рюкзаке уже есть пистолет'],
+'🔫 捡到一把手枪，收进背包…装备栏按 2 拿在手上':['🔫 拳銃を拾ってバッグへ…装備欄の2で手に持てる','🔫 Picked up a pistol, into your bag… press 2 in the equipment bar to hold it','🔫 권총을 주워 가방에 넣었어요… 장비 칸 2번으로 손에 들 수 있어요','🔫 Pistolet ramassé, dans le sac… touche 2 de la barre d’équipement pour le tenir','🔫 Pistole aufgehoben, in die Tasche… mit 2 in der Ausrüstungsleiste in die Hand nehmen','🔫 Recogiste una pistola, a la mochila… pulsa 2 en la barra de equipo para empuñarla','🔫 Подобрал(а) пистолет, в рюкзак… нажми 2 на панели снаряжения, чтобы взять в руку'],
+'💀 {0}倒下了…':['💀 {0}が倒れた…','💀 {0} went down…','💀 {0}이(가) 쓰러졌어요…','💀 {0} est tombé(e)…','💀 {0} ist umgefallen…','💀 {0} cayó…','💀 {0} упал(а)…'],
+'💥 {0}受伤了，吓得逃开！':['💥 {0}が怪我して逃げた！','💥 {0} got hurt and fled in fright!','💥 {0}이(가) 다쳐서 놀라 도망갔어요!','💥 {0} est blessé(e) et s’enfuit !','💥 {0} wurde verletzt und flieht erschrocken!','💥 ¡{0} se hirió y huyó asustado!','💥 {0} ранен(а) и в испуге убежал(а)!'],
+'🔫 你举枪对着{0}，她吓得脸都白了！罪恶+15':['🔫 {0}に銃を向けた、彼女は真っ青！罪悪+15','🔫 You point the gun at {0}; she goes pale! Guilt +15','🔫 {0}에게 총을 겨눴어요, 얼굴이 하얘졌어요! 죄악 +15','🔫 Tu pointes l’arme sur {0}, elle pâlit ! Culpabilité +15','🔫 Du richtest die Waffe auf {0}, sie wird kreidebleich! Schuld +15','🔫 Apuntas a {0} con la pistola, ¡se pone pálida! Culpa +15','🔫 Ты направил(а) пистолет на {0}, она побледнела! Вина +15'],
+'💥 你开枪打中了{0}！罪恶+35':['💥 {0}を撃った！罪悪+35','💥 You shot {0}! Guilt +35','💥 {0}을(를) 쐈어요! 죄악 +35','💥 Tu as tiré sur {0} ! Culpabilité +35','💥 Du hast {0} angeschossen! Schuld +35','💥 ¡Disparaste a {0}! Culpa +35','💥 Ты выстрелил(а) в {0}! Вина +35'],
+'💥 你开枪打中了{0}！罪恶+25':['💥 {0}を撃った！罪悪+25','💥 You shot {0}! Guilt +25','💥 {0}을(를) 쐈어요! 죄악 +25','💥 Tu as tiré sur {0} ! Culpabilité +25','💥 Du hast {0} angeschossen! Schuld +25','💥 ¡Disparaste a {0}! Culpa +25','💥 Ты выстрелил(а) в {0}! Вина +25'],
+'💥 砰！子弹打空了，街上的人都吓了一跳':['💥 バン！外れた、通りのみんながびっくり','💥 Bang! You missed; everyone on the street jumped','💥 빵! 빗나갔어요, 거리 사람들이 깜짝 놀랐어요','💥 Pan ! Raté, toute la rue a sursauté','💥 Peng! Daneben, alle auf der Straße zucken zusammen','💥 ¡Bang! Fallaste, toda la calle se sobresaltó','💥 Бах! Мимо, вся улица вздрогнула'],
+'💫 {0}摇摇晃晃爬起来了…':['💫 {0}がふらふら起き上がった…','💫 {0} shakily got back up…','💫 {0}이(가) 비틀거리며 일어났어요…','💫 {0} se relève en titubant…','💫 {0} steht schwankend wieder auf…','💫 {0} se levantó tambaleándose…','💫 {0} шатаясь поднялся(лась)…'],
+'🌭 背包里没香肠了，去商店买一根吧':['🌭 バッグにソーセージがない、お店で買おう','🌭 No sausages in your bag; buy one at a shop','🌭 가방에 소시지가 없어요, 가게에서 사세요','🌭 Plus de saucisse dans le sac, achètes-en une','🌭 Keine Wurst in der Tasche, kauf eine im Laden','🌭 No hay salchichas en la mochila, compra una','🌭 В рюкзаке нет сосисок, купи в магазине'],
+'走近小动物再喂香肠吧':['小動物に近づいてからソーセージをあげよう','Move closer to a small animal to feed it a sausage','작은 동물에게 다가가서 소시지를 주세요','Approche-toi d’un petit animal pour lui donner une saucisse','Geh näher an ein Tierchen, um es zu füttern','Acércate a un animalito para darle una salchicha','Подойди к зверьку, чтобы покормить сосиской'],
+'🥤 售货机哐当一声，饮料收进背包（共{0}罐），装备后按 F 喝':['🥤 自販機がガタン、飲み物をバッグへ（計{0}本）、装備してFで飲める','🥤 Clunk from the vending machine; drink in your bag ({0} total), equip and press F to drink','🥤 자판기가 덜컹, 음료를 가방에 넣었어요(총 {0}캔), 장비 후 F로 마셔요','🥤 La machine fait clac, boisson dans le sac ({0} au total), équipe-la et F pour boire','🥤 Der Automat rumpelt, Getränk in die Tasche ({0} insgesamt), ausrüsten und F zum Trinken','🥤 La máquina hace clac, bebida a la mochila ({0} en total), equípala y F para beber','🥤 Автомат громыхнул, напиток в рюкзак (всего {0}), экипируй и пей по F'],
+'📚 学习角摆着漫画和习题集，你随手翻了几页':['📚 学習コーナーに漫画と問題集、ぱらぱらめくった','📚 Manga and workbooks at the study corner; you flip through a few pages','📚 학습 코너에 만화와 문제집, 몇 장 넘겨봤어요','📚 Mangas et cahiers au coin étude, tu feuillettes quelques pages','📚 Manga und Übungshefte in der Lernecke, du blätterst ein paar Seiten','📚 Manga y cuadernos en el rincón de estudio, hojeas unas páginas','📚 В учебном уголке манга и сборники задач, ты полистал(а) несколько страниц'],
+'🚲 下车了，自行车停在这儿':['🚲 降りた、自転車はここに停めた','🚲 You got off; the bike stays here','🚲 내렸어요, 자전거는 여기에 세워뒀어요','🚲 Tu descends, le vélo reste ici','🚲 Abgestiegen, das Rad bleibt hier','🚲 Te bajaste, la bici se queda aquí','🚲 Ты слез(ла), велосипед остался здесь'],
+'💫 她倒在地上起不来，没法说话…':['💫 彼女は倒れて起き上がれない、話せない…','💫 She is down and cannot get up or talk…','💫 그녀는 쓰러져 일어나지 못해 말할 수 없어요…','💫 Elle est au sol, incapable de se relever ou de parler…','💫 Sie liegt am Boden und kann nicht aufstehen oder reden…','💫 Está en el suelo, no puede levantarse ni hablar…','💫 Она лежит и не может встать или говорить…'],
+'先填好 API Key 才能和她们对话':['API Keyを入れてから彼女たちと話そう','Fill in your API Key first to talk with them','API Key를 먼저 입력해야 대화할 수 있어요','Entre d’abord ta clé API pour leur parler','Trag zuerst deinen API-Key ein, um mit ihnen zu reden','Introduce primero tu clave API para hablar con ellas','Сначала введи API-ключ, чтобы говорить с ними'],
+'API Key 还没填，填好才能开始':['API Keyが未入力、入れてから開始','API Key is empty; fill it in to start','API Key가 비어 있어요, 입력해야 시작해요','Clé API vide, entre-la pour commencer','API-Key leer, eintragen zum Starten','Clave API vacía, introdúcela para empezar','API-ключ пуст, введи его, чтобы начать'],
+'AI 已接入，走近她们聊聊吧':['AI接続完了、近づいて話そう','AI connected, walk up and chat with them','AI 연결 완료, 다가가서 이야기해요','IA connectée, approche-toi et discute','KI verbunden, geh hin und plaudere','IA conectada, acércate y conversa','ИИ подключён, подойди и пообщайся'],
+'走近人物/小猫/售货机等再点互动':['キャラ/猫/自販機などに近づいてからインタラクト','Move near a character, cat, vending machine, etc., then tap Interact','캐릭터/고양이/자판기 등에 다가가서 상호작용을 탭하세요','Approche-toi d’un personnage, chat, distributeur, etc., puis touche Interagir','Geh zu Figur, Katze, Automat usw., dann Interagieren tippen','Acércate a un personaje, gato, máquina, etc., y toca Interactuar','Подойди к персонажу, кошке, автомату и т.д., затем нажми действие'],
+'全屏失败，请用浏览器菜单或手动旋转设备':['フルスクリーン失敗、ブラウザメニューか手動で回転して','Fullscreen failed; use the browser menu or rotate manually','전체화면 실패, 브라우저 메뉴나 수동 회전을 이용하세요','Plein écran impossible, utilise le menu du navigateur ou tourne manuellement','Vollbild fehlgeschlagen, Browsermenü nutzen oder manuell drehen','Pantalla completa falló, usa el menú del navegador o gira manualmente','Полный экран не удался, используй меню браузера или поверни вручную'],
+'此浏览器不支持锁方向，请手动把设备旋转成横屏':['このブラウザは方向ロック非対応、手動で横画面に回転して','This browser cannot lock orientation; rotate to landscape manually','이 브라우저는 방향 잠금을 지원하지 않아요, 수동으로 가로로 돌리세요','Ce navigateur ne verrouille pas l’orientation, tourne en paysage manuellement','Dieser Browser kann die Ausrichtung nicht sperren, manuell ins Querformat drehen','Este navegador no bloquea la orientación, gira a horizontal manualmente','Этот браузер не блокирует ориентацию, поверни вручную в альбомную'],
+'💀 你被围殴打死了…':['💀 囲まれて殴り殺された…','💀 You were beaten to death by the mob…','💀 둘러싸여 맞아 죽었어요…','💀 Tu as été battu à mort par la foule…','💀 Du wurdest von allen totgeprügelt…','💀 Te golpearon hasta morir entre todos…','💀 Тебя забили толпой до смерти…'],
+'{0} 你摸了摸{1}，它蹭你的手心，好感 {2}':['{0} {1}をなでた、手のひらにすりすり、好感度 {2}','{0} You pet {1}; it rubs against your palm. Affection {2}','{0} {1}을(를) 쓰다듬었어요, 손바닥에 비벼요, 호감도 {2}','{0} Tu caresses {1}, il se frotte à ta paume. Affection {2}','{0} Du streichelst {1}, es reibt sich an deiner Handfläche. Zuneigung {2}','{0} Acaricias a {1}, se frota en tu palma. Afecto {2}','{0} Ты погладил(а) {1}, оно трётся о ладонь. Симпатия {2}'],
+'🌭 {0}叼走香肠吃得香喷喷，好感 {1}':['🌭 {0}がソーセージをくわえて美味しそう、好感度 {1}','🌭 {0} grabs the sausage and munches happily. Affection {1}','🌭 {0}이(가) 소시지를 물고 맛있게 먹어요, 호감도 {1}','🌭 {0} prend la saucisse et la dévore. Affection {1}','🌭 {0} schnappt sich die Wurst und mampft glücklich. Zuneigung {1}','🌭 {0} agarra la salchicha y la devora feliz. Afecto {1}','🌭 {0} хватает сосиску и аппетитно ест. Симпатия {1}'],
+'你走开了，{0}目送你离开…':['離れた、{0}が見送っている…','You walked away; {0} watches you leave…','떠났어요, {0}이(가) 배웅해요…','Tu t’éloignes, {0} te regarde partir…','Du gehst weg, {0} schaut dir nach…','Te alejaste, {0} te mira partir…','Ты ушёл(ла), {0} смотрит вслед…'],
+'🌭 喂{0}吃香肠，好感+2':['🌭 {0}にソーセージをあげた、好感度+2','🌭 Fed {0} a sausage, affection +2','🌭 {0}에게 소시지를 줬어요, 호감도 +2','🌭 Saucisse donnée à {0}, affection +2','🌭 {0} eine Wurst gegeben, Zuneigung +2','🌭 Salchicha para {0}, afecto +2','🌭 Дал(а) {0} сосиску, симпатия +2'],
+'语言已切换：显示 {0} / 语音 {1}，下一轮对话生效':['言語切替：表示 {0} / 音声 {1}、次の会話から有効','Language switched: display {0} / voice {1}, applies next turn','언어 전환: 표시 {0} / 음성 {1}, 다음 대화부터 적용','Langue changée : affichage {0} / voix {1}, dès le prochain échange','Sprache gewechselt: Anzeige {0} / Stimme {1}, ab nächster Runde','Idioma cambiado: pantalla {0} / voz {1}, desde el próximo turno','Язык сменён: текст {0} / голос {1}, со следующего хода'],
+'先填或选一个音色，再试听':['音色を入力か選択してから試聴','Fill in or pick a voice first, then audition','음색을 입력하거나 선택한 뒤 들어보세요','Entre ou choisis une voix, puis écoute','Stimme eintragen oder wählen, dann anhören','Introduce o elige una voz y luego escucha','Сначала введи или выбери голос, затем прослушай'],
+'浏览器拦下了播放，再点一次试听':['ブラウザが再生をブロック、もう一度試聴をタップ','Browser blocked playback; tap audition again','브라우저가 재생을 막았어요, 다시 탭하세요','Le navigateur a bloqué la lecture, retouche Écouter','Browser hat die Wiedergabe blockiert, erneut Anhören tippen','El navegador bloqueó la reproducción, toca escuchar otra vez','Браузер заблокировал воспроизведение, нажми прослушать ещё раз'],
+'试听失败：{0}':['試聴失敗：{0}','Audition failed: {0}','듣기 실패: {0}','Écoute échouée : {0}','Anhören fehlgeschlagen: {0}','Escucha falló: {0}','Прослушивание не удалось: {0}'],
+'语音没播出来：{0}':['音声が再生されなかった：{0}','Voice did not play: {0}','음성이 재생되지 않았어요: {0}','La voix ne s’est pas jouée : {0}','Stimme wurde nicht abgespielt: {0}','La voz no se reprodujo: {0}','Голос не воспроизвёлся: {0}'],
+'E 下车🚲 · B 按铃铛🔔':['E 降りる🚲 · B ベル🔔','E Get off 🚲 · B Bell 🔔','E 내리기🚲 · B 벨🔔','E Descendre 🚲 · B Timbre 🔔','E Absteigen 🚲 · B Klingel 🔔','E Bajar 🚲 · B Timbre 🔔','E Слезть 🚲 · B Звонок 🔔'],
+'E 站起来':['E 立ち上がる','E Stand up','E 일어서기','E Se lever','E Aufstehen','E Levantarse','E Встать'],
+'E 骑自行车🚲':['E 自転車に乗る🚲','E Ride the bike 🚲','E 자전거 타기🚲','E Monter à vélo 🚲','E Fahrrad fahren 🚲','E Montar en bici 🚲','E Сесть на велосипед 🚲'],
+'E 和{0}说话':['E {0}と話す','E Talk to {0}','E {0}와 이야기하기','E Parler à {0}','E Mit {0} reden','E Hablar con {0}','E Говорить с {0}'],
+'E 摸{0} · F 喂香肠🌭':['E {0}をなでる · F ソーセージ🌭','E Pet {0} · F Feed sausage 🌭','E {0} 쓰다듬기 · F 소시지 주기🌭','E Caresser {0} · F Saucisse 🌭','E {0} streicheln · F Wurst geben 🌭','E Acariciar a {0} · F Salchicha 🌭','E Гладить {0} · F Дать сосиску 🌭'],
+'E 拾取地上的东西🔫':['E 地面の物を拾う🔫','E Pick up the thing on the ground 🔫','E 바닥의 물건 줍기🔫','E Ramasser l’objet au sol 🔫','E Ding am Boden aufheben 🔫','E Recoger lo del suelo 🔫','E Подобрать предмет с земли 🔫'],
+'E 售货机买饮料🥤':['E 自販機で飲み物🥤','E Buy a drink 🥤','E 자판기에서 음료 사기🥤','E Acheter une boisson 🥤','E Getränk kaufen 🥤','E Comprar bebida 🥤','E Купить напиток 🥤'],
+'E 坐在豆浆凳子上':['E 豆乳屋の椅子に座る','E Sit on the soy-milk stool','E 두유 가게 의자에 앉기','E S’asseoir sur le tabouret du lait de soja','E Auf den Sojamilch-Hocker setzen','E Sentarse en el taburete de leche de soja','E Сесть на табурет у соевого молока'],
+'E 坐在长椅上':['E ベンチに座る','E Sit on the bench','E 벤치에 앉기','E S’asseoir sur le banc','E Auf die Bank setzen','E Sentarse en el banco','E Сесть на скамейку'],
+'E 翻翻学习角的书📚':['E 学習コーナーの本をめくる📚','E Flip through study-corner books 📚','E 학습 코너 책 넘기기📚','E Feuilleter les livres du coin étude 📚','E Bücher in der Lernecke durchblättern 📚','E Hojear libros del rincón de estudio 📚','E Полистать книги в учебном уголке 📚'],
+'E 摇一摇大樱花🌸':['E 大きな桜を揺らす🌸','E Shake the big cherry tree 🌸','E 큰 벚나무 흔들기🌸','E Secouer le grand cerisier 🌸','E Großen Kirschbaum schütteln 🌸','E Sacudir el gran cerezo 🌸','E Потрясти большую сакуру 🌸'],
+'E 摇一摇树🌳':['E 木を揺らす🌳','E Shake the tree 🌳','E 나무 흔들기🌳','E Secouer l’arbre 🌳','E Baum schütteln 🌳','E Sacudir el árbol 🌳','E Потрясти дерево 🌳'],
+'E 进{0}选礼物🎁':['E {0}でプレゼントを選ぶ🎁','E Enter {0} to pick a gift 🎁','E {0}에 들어가 선물 고르기🎁','E Entrer dans {0} pour choisir un cadeau 🎁','E In {0} ein Geschenk aussuchen 🎁','E Entrar en {0} a elegir un regalo 🎁','E Зайти в {0} выбрать подарок 🎁'],
+'加 载 中 …':['読 み 込 み 中 …','L o a d i n g …','로 딩 중 …','C h a r g e m e n t …','L ä d t …','C a r g a n d o …','З а г р у з к а …'],
+'正在加载街道与模型…':['通りとモデルを読み込み中…','Loading street and models…','거리와 모델을 불러오는 중…','Chargement de la rue et des modèles…','Straße und Modelle werden geladen…','Cargando la calle y los modelos…','Загрузка улицы и моделей…'],
+'WASD / 方向键':['WASD / 方向キー','WASD / Arrow keys','WASD / 방향키','WASD / Flèches','WASD / Pfeiltasten','WASD / Flechas','WASD / Стрелки'],
+'空格':['スペース','Space','스페이스','Espace','Leertaste','Espacio','Пробел'],
+'学院路物语 3D 预览版':['学院路物語 3D プレビュー版','Xueyuan Road Story 3D Preview','학원로 이야기 3D 미리보기','Histoire de la rue Xueyuan Aperçu 3D','Geschichte der Xueyuan-Straße 3D-Vorschau','Historia de la calle Xueyuan Vista previa 3D','История улицы Сюэюань 3D предпросмотр'],
+'一本新漫画':['新しい漫画','a new manga','새 만화','un nouveau manga','ein neuer Manga','un manga nuevo','новая манга'],
+'一杯珍珠奶茶':['タピオカミルクティー','a bubble tea','버블티','un bubble tea','ein Bubble Tea','un té de burbujas','бабл-ти'],
+'一个奶油面包':['クリームパン','a cream bun','크림빵','un pain à la crème','ein Cremebrötchen','un pan de crema','булочка с кремом'],
+'一支可爱钢笔':['可愛い万年筆','a cute fountain pen','귀여운 만년필','un stylo plume mignon','ein niedlicher Füller','una pluma bonita','милая перьевая ручка'],
+'一束小雏菊':['小さなデイジーの束','a bunch of daisies','작은 데이지 다발','un bouquet de pâquerettes','ein Strauß Gänseblümchen','un ramo de margaritas','букетик маргариток'],
+'一盒巧克力':['チョコレート一箱','a box of chocolates','초콜릿 한 상자','une boîte de chocolats','eine Schachtel Pralinen','una caja de bombones','коробка шоколада'],
+'一碗热汤面':['熱いスープ麺','a bowl of hot noodle soup','따뜻한 국수 한 그릇','un bol de nouilles chaudes','eine Schale heiße Nudelsuppe','un bol de fideos calientes','миска горячего супа с лапшой'],
+'一副新眼镜框':['新しい眼鏡フレーム','new glasses frames','새 안경테','une nouvelle monture','eine neue Brillenfassung','una montura nueva','новая оправа'],
+'一张拍立得':['ポラロイド写真','a polaroid photo','폴라로이드 사진','une photo polaroid','ein Polaroidfoto','una foto polaroid','полароидное фото'],
+'一杯冰豆浆':['冷たい豆乳','an iced soy milk','차가운 두유','un lait de soja glacé','eine eisgekühlte Sojamilch','una leche de soja fría','холодное соевое молоко'],
+'一包猫条':['猫おやつ','a pack of cat treats','고양이 간식','des friandises pour chat','eine Packung Katzenleckerli','premios para gato','пачка кошачьих лакомств'],
+'一瓶冰可乐':['冷たいコーラ','an iced cola','차가운 콜라','un cola glacé','eine eisgekühlte Cola','una cola fría','холодная кола'],
+};
+Object.assign(S2T,{'恶':'惡','复':'複','锁':'鎖','满':'滿','围':'圍','买':'買','枪':'槍','捡':'撿','伤':'傷','吓':'嚇','举':'舉','脸':'臉','开':'開','摇':'搖','卖':'賣','机':'機','当':'當','饮':'飲','装':'裝','习':'習','摆':'擺','画':'畫','随':'隨','页':'頁','这':'這','儿':'兒','语':'語','换':'換','显':'顯','轮':'輪','试':'試','听':'聽','浏':'瀏','览':'覽','拦':'攔','败':'敗','蹭':'蹭','掌':'掌','叼':'叼','喷':'噴','围':'圍','殴':'毆','横':'橫','锁':'鎖','败':'敗','败':'敗','载':'載','模':'模','型':'型','键':'鍵','盘':'盤','单':'單','击':'擊','续':'續','离':'離','开':'開','馈':'饋','赠':'贈','礼':'禮','选':'選','进':'進','书':'書','店':'店','奶':'奶','茶':'茶','面':'面','包':'包','房':'房','文':'文','具':'具','花':'花','便':'便','利':'利','馆':'館','镜':'鏡','宠':'寵','条':'條','乐':'樂','热':'熱','汤':'湯','雏':'雛','菊':'菊','钢':'鋼','笔':'筆','珍':'珍','珠':'珠'});
+Object.assign(DYN_I18N,{
+'人物':['キャラ','Characters','인물','Personnages','Figuren','Personajes','Персонажи'],
+'动物':['動物','Animals','동물','Animaux','Tiere','Animales','Животные'],
+'点互动键对话':['インタラクトボタンで会話','Tap Interact to talk','상호작용 버튼으로 대화','Touche Interagir pour parler','Interagieren tippen zum Reden','Toca Interactuar para hablar','Нажми действие, чтобы говорить'],
+'按 E 对话':['Eで会話','Press E to talk','E로 대화','E pour parler','E zum Reden','E para hablar','E — говорить'],
+'💀 被围殴打死了':['💀 囲まれて殴り殺された','💀 Beaten to death by the mob','💀 둘러싸여 맞아 죽었어요','💀 Battu à mort par la foule','💀 Von allen totgeprügelt','💀 Golpeado hasta morir entre todos','💀 Забит толпой до смерти'],
+'罪恶值满 100，学院路全员 + 猫狗鸽子一起动手。':['罪悪値100、学院路全員＋猫・犬・鳩が一斉に。','Guilt hit 100; everyone on Xueyuan Road plus cats, dogs and pigeons joined in.','죄악 수치 100, 학원로 전원과 고양이·개·비둘기가 함께.','Culpabilité à 100 ; toute la rue Xueyuan plus chats, chiens et pigeons s’y sont mis.','Schuld 100; die ganze Xueyuan-Straße plus Katzen, Hunde und Tauben haben mitgemacht.','Culpa a 100; toda la calle Xueyuan más gatos, perros y palomas participaron.','Вина достигла 100; вся улица Сюэюань плюс кошки, собаки и голуби подключились.'],
+'结算：好感度重置 · 罪恶值清零 · 对话记录清空':['清算：好感度リセット · 罪悪値ゼロ · 会話記録クリア','Settlement: affection reset · guilt cleared · dialogue log cleared','정산: 호감도 초기화 · 죄악 수치 0 · 대화 기록 삭제','Bilan : affection réinitialisée · culpabilité effacée · journal effacé','Abrechnung: Zuneigung zurückgesetzt · Schuld gelöscht · Dialogprotokoll gelöscht','Balance: afecto reiniciado · culpa borrada · registro borrado','Итог: симпатия сброшена · вина обнулена · журнал диалогов очищен'],
+'下次骑车看路。':['次は自転車で前を見て。','Watch the road next time you ride.','다음엔 자전거 탈 때 앞을 봐요.','Regarde la route la prochaine fois à vélo.','Schau nächstes Mal beim Radfahren auf den Weg.','Mira el camino la próxima vez en bici.','В следующий раз смотри на дорогу на велосипеде.'],
+'回 到 开 始':['最 初 に 戻 る','B a c k  t o  S t a r t','처 음 으 로','R e t o u r','Z u r ü c k','V o l v e r','В  н а ч а л о'],
+'先不买了':['やめておく','Not buying','안 살래요','Finalement non','Doch nicht kaufen','Mejor no','Не буду покупать'],
+'关上背包':['バッグを閉じる','Close bag','가방 닫기','Fermer le sac','Tasche schließen','Cerrar mochila','Закрыть рюкзак'],
+'🎒 背包':['🎒 バッグ','🎒 Bag','🎒 가방','🎒 Sac','🎒 Tasche','🎒 Mochila','🎒 Рюкзак'],
+'礼物 / 手枪 / 香肠 / 饮料都在这,点装备切换手持（数字键 1-5 / Q 也行）':['プレゼント/拳銃/ソーセージ/飲み物はここ、装備タップで持ち替え（数字キー1-5/Qも可）','Gifts, pistol, sausages and drinks are here; tap Equip to switch hands (keys 1-5 / Q work too)','선물/권총/소시지/음료가 여기 있어요, 장비를 탭해 손을 바꾸세요(숫자키 1-5/Q도 가능)','Cadeaux, pistolet, saucisses et boissons ici ; touche Équiper pour changer de main (touches 1-5 / Q aussi)','Geschenke, Pistole, Würste und Getränke hier; Ausrüsten tippen zum Wechseln (Tasten 1-5 / Q gehen auch)','Regalos, pistola, salchichas y bebidas aquí; toca Equipar para cambiar de mano (teclas 1-5 / Q también)','Подарки, пистолет, сосиски и напитки здесь; нажми экипировать, чтобы сменить руку (клавиши 1-5 / Q тоже)'],
+'装备后左键开枪 · 聊天可举枪吓人':['装備後左クリックで発砲 · 会話中に銃で脅せる','Equip, then left-click to shoot · threaten while chatting','장비 후 좌클릭 발사 · 대화 중 총으로 위협 가능','Équipé : clic gauche pour tirer · menacer en discutant','Ausgerüstet: Linksklick schießt · beim Chatten drohen','Equipado: clic izquierdo para disparar · amenaza al chatear','Экипировано: левый клик стреляет · угрожать в разговоре'],
+'装备后 F 喂猫/喂她':['装備後Fで猫/彼女にあげる','Equip, then F to feed the cat or her','장비 후 F로 고양이/그녀에게 주기','Équipé : F pour nourrir le chat ou elle','Ausgerüstet: F füttert Katze oder sie','Equipado: F para dar al gato o a ella','Экипировано: F — покормить кошку или её'],
+'装备后 F 喝,回体力':['装備後Fで飲む、スタミナ回復','Equip, then F to drink and restore stamina','장비 후 F로 마시고 체력 회복','Équipé : F pour boire et restaurer l’endurance','Ausgerüstet: F trinken, Ausdauer zurück','Equipado: F para beber y recuperar resistencia','Экипировано: F — выпить и восстановить выносливость'],
+'聊天时点「送礼物」选一件当面送':['会話中に「プレゼント」で選んで直接渡す','While chatting, tap “Gift” and pick one to give in person','대화 중 「선물」을 눌러 골라 직접 주기','En discutant, touche « Cadeau » et choisis-en un à offrir en personne','Beim Chatten „Geschenk“ tippen und eins persönlich übergeben','Al chatear, toca «Regalo» y elige uno para entregar en persona','В разговоре нажми «Подарок» и выбери вручить лично'],
+'手持中':['手持ち中','In hand','손에 듦','En main','In der Hand','En mano','В руке'],
+'装备':['装備','Equip','장비','Équiper','Ausrüsten','Equipar','Экипировать'],
+'罪恶值':['罪悪値','Guilt','죄악 수치','Culpabilité','Schuld','Culpa','Вина'],
+'旁白':['ナレーション','Narration','내레이션','Narration','Erzählung','Narración','Рассказчик'],
+'系统':['システム','System','시스템','Système','System','Sistema','Система'],
+'思考中':['考え中','Thinking','생각 중','Réflexion','Denkt nach','Pensando','Думает'],
+'请求超时（45 秒没有响应）':['リクエスト時間切れ（45秒無応答）','Request timed out (no response for 45s)','요청 시간 초과(45초 무응답)','Délai dépassé (aucune réponse depuis 45 s)','Zeitüberschreitung (45 s keine Antwort)','Tiempo agotado (sin respuesta en 45 s)','Тайм-аут запроса (нет ответа 45 с)'],
+'AI 请求失败：{0}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。':['AIリクエスト失敗：{0}。左上のAI設定でBase/Key/モデルとネットワークを確認して再試行。','AI request failed: {0}. Check Base / Key / model in AI Settings (top-left) and your network, then retry.','AI 요청 실패: {0}. 왼쪽 위 AI 설정의 Base/Key/모델과 네트워크를 확인하고 다시 시도하세요.','Échec de la requête IA : {0}. Vérifie Base / Key / modèle dans les réglages IA (en haut à gauche) et le réseau, puis réessaie.','KI-Anfrage fehlgeschlagen: {0}. Base / Key / Modell in den KI-Einstellungen (oben links) und Netzwerk prüfen, dann erneut versuchen.','Fallo de la solicitud IA: {0}. Revisa Base / Key / modelo en Ajustes IA (arriba a la izquierda) y la red, y reintenta.','Запрос ИИ не удался: {0}. Проверь Base / Key / модель в настройках ИИ (слева вверху) и сеть, затем повтори.'],
+'— 从 {0} 个模型里选一个 —':['— {0}個のモデルから選択 —','— Pick one of {0} models —','— 모델 {0}개 중 선택 —','— Choisis parmi {0} modèles —','— Eins von {0} Modellen wählen —','— Elige uno de {0} modelos —','— Выбери одну из {0} моделей —'],
+'— 从 {0} 个语音模型里选一个 —':['— {0}個の音声モデルから選択 —','— Pick one of {0} voice models —','— 음성 모델 {0}개 중 선택 —','— Choisis parmi {0} modèles vocaux —','— Eins von {0} Stimmmodellen wählen —','— Elige uno de {0} modelos de voz —','— Выбери одну из {0} голосовых моделей —'],
+'合成中…':['合成中…','Synthesizing…','합성 중…','Synthèse…','Synthese…','Sintetizando…','Синтез…'],
+'还没有聊过天，走近她们说说话吧':['まだ話していない、近づいて話そう','No chats yet; walk up and talk with them','아직 대화가 없어요, 다가가서 이야기해요','Aucune discussion, approche-toi et parle-leur','Noch keine Gespräche, geh hin und rede mit ihnen','Aún no hay chats, acércate y habla con ellas','Разговоров ещё не было, подойди и поговори с ними'],
+'全屏（此浏览器不支持）':['フルスクリーン（このブラウザ非対応）','Fullscreen (unsupported in this browser)','전체화면(이 브라우저 미지원)','Plein écran (non pris en charge)','Vollbild (in diesem Browser nicht unterstützt)','Pantalla completa (no compatible)','Полный экран (браузер не поддерживает)'],
+'退出全屏':['フルスクリーン終了','Exit fullscreen','전체화면 종료','Quitter le plein écran','Vollbild verlassen','Salir de pantalla completa','Выйти из полного экрана'],
+'进入全屏':['フルスクリーン','Enter fullscreen','전체화면','Plein écran','Vollbild','Pantalla completa','Полный экран'],
+'🎁 送给{0}{1}，{2} 好感+{3}':['🎁 {0}に{1}を渡した、{2} 好感度+{3}','🎁 Gave {1} to {0}; {2} Affection +{3}','🎁 {0}에게 {1}을(를) 줬어요, {2} 호감도 +{3}','🎁 {1} offert à {0} ; {2} Affection +{3}','🎁 {1} an {0} übergeben; {2} Zuneigung +{3}','🎁 Entregaste {1} a {0}; {2} Afecto +{3}','🎁 Вручил(а) {1} для {0}; {2} Симпатия +{3}'],
+'看起来很喜欢,笑得很开心':['とても気に入って嬉しそうに笑っている','She seems to love it, smiling happily','아주 좋아하며 활짝 웃어요','Elle semble adorer, grand sourire','Sie scheint es zu lieben und lächelt glücklich','Parece encantarle, sonríe feliz','Ей явно очень нравится, счастливо улыбается'],
+'礼貌地收下了,好像不太合口味…':['礼儀正しく受け取った、好みじゃないみたい…','She accepts politely; maybe not her taste…','정중히 받았지만 취향은 아닌 듯…','Elle accepte poliment, pas trop son goût…','Sie nimmt es höflich, wohl nicht ihr Geschmack…','Lo acepta con cortesía, quizá no es su gusto…','Вежливо приняла, похоже, не её вкус…'],
+'开心地收下了':['嬉しそうに受け取った','She accepts happily','기쁘게 받았어요','Elle accepte avec joie','Sie nimmt es freudig an','Lo acepta feliz','Радостно приняла'],
+});
+const _dynPatterns=Object.keys(DYN_I18N).filter(k=>k.includes('{')).map(k=>({
+re:new RegExp('^'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\\\{(\d+)\\\}/g,'(.+?)')+'$'),tpl:k}));
+function dynT(msg){
+const lang=langOf(prefs.textLang); if (lang==='zh') return msg;
+if (lang==='zh-Hant') return s2t(msg);
+const idx={ja:0,en:1,ko:2,fr:3,de:4,es:5,ru:6}[lang]; if (idx===undefined) return msg;
+if (DYN_I18N[msg]) return DYN_I18N[msg][idx];
+for (const p of _dynPatterns){ const m=msg.match(p.re); if (!m) continue;
+return DYN_I18N[p.tpl][idx].replace(/\{(\d+)\}/g,(_,n)=>{
+const cap=m[+n+1]||''; return DYN_I18N[cap]?DYN_I18N[cap][idx]:cap; }); }
+return msg;
+}
+
 const _uiOrig=new WeakMap();
 function applyUILang(){
 const lang=langOf(prefs.textLang);
@@ -905,7 +1033,7 @@ scene.add(group);
 // 名字牌
 const plate = document.createElement('div');
 plate.className='nameplate';
-plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><span class="tip">${IS_TOUCH?'点互动键对话':'按 E 对话'}</span>`;
+plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><span class="tip">${dynT(IS_TOUCH?'点互动键对话':'按 E 对话')}</span>`;
 document.body.appendChild(plate);
 const bubble=document.createElement('div');
 bubble.className='emobubble';
@@ -2082,9 +2210,9 @@ let mask=document.getElementById('deathMask');
 if(!mask){ mask=document.createElement('div'); mask.id='deathMask';
 mask.style.cssText='position:fixed;inset:0;z-index:80;background:#000;color:#e8dcff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;opacity:0;transition:opacity 1.2s';
 document.body.appendChild(mask);}
-mask.innerHTML=`<div style="font-size:clamp(30px,6vw,52px);letter-spacing:10px;font-weight:800">💀 被围殴打死了</div>
-<div style="margin-top:18px;line-height:2;color:#cbb8ee">罪恶值满 100，学院路全员 + 猫狗鸽子一起动手。<br>结算：好感度重置 · 罪恶值清零 · 对话记录清空<br>下次骑车看路。</div>
-<button id="btnDeathBack" style="margin-top:30px;background:linear-gradient(90deg,#7b4fd0,#c05fd0);border:none;color:#fff;font-size:18px;font-weight:700;letter-spacing:4px;border-radius:999px;padding:13px 48px;cursor:pointer">回 到 开 始</button>`;
+mask.innerHTML=`<div style="font-size:clamp(30px,6vw,52px);letter-spacing:10px;font-weight:800">${dynT('💀 被围殴打死了')}</div>
+<div style="margin-top:18px;line-height:2;color:#cbb8ee">${dynT('罪恶值满 100，学院路全员 + 猫狗鸽子一起动手。')}<br>${dynT('结算：好感度重置 · 罪恶值清零 · 对话记录清空')}<br>${dynT('下次骑车看路。')}</div>
+<button id="btnDeathBack" style="margin-top:30px;background:linear-gradient(90deg,#7b4fd0,#c05fd0);border:none;color:#fff;font-size:18px;font-weight:700;letter-spacing:4px;border-radius:999px;padding:13px 48px;cursor:pointer">${dynT('回 到 开 始')}</button>`;
 mask.style.display='flex'; requestAnimationFrame(()=>mask.style.opacity='1');
 document.getElementById('btnDeathBack').onclick=()=>{ mask.style.opacity='0';
 setTimeout(()=>{ mask.style.display='none';
@@ -2715,7 +2843,7 @@ if (e.target.tagName==='INPUT' || e.target.tagName==='SELECT' || e.target.tagNam
 if (started && ['KeyW','KeyA','KeyS','KeyD','KeyE','KeyF','KeyC','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)) e.preventDefault();
 keys[e.code]=true;
 if (e.code==='Space'){ e.preventDefault(); if (!e.repeat) tryJump(); }
-if (e.code==='KeyC' && started && !e.repeat && !riding) crouchToggle=!crouchToggle;
+if (e.code==='KeyC' && started && !e.repeat && !riding){ crouchToggle=!crouchToggle; document.getElementById('btnCrouch')?.classList.toggle('on',crouchToggle); }
 if (e.code==='KeyB' && started && riding && !e.repeat) ringBell();
 if (e.code==='KeyE' && started &&!talkingTo && !e.repeat) doInteract();
 if (e.code==='KeyF' && started && !e.repeat) useEquipped();
@@ -2858,9 +2986,9 @@ else toast(`走近一点再和${ch.name}说话吧`);
 }
 let toastTimer=null;
 function toast(msg){
-const t=document.getElementById('toast');
-t.textContent=msg; t.style.display='block';
-clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2400);
+const el=document.getElementById('toast');
+el.textContent=dynT(msg); el.style.display='block';
+clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.style.display='none',2400);
 }
 /* ================= 场景互动:E键提示/摸猫喂猫/售货机/坐下/摇树/路灯/进店买礼物 ================= */
 let sitting=null;
@@ -2914,17 +3042,17 @@ function giftCard(title,sub,rows,cancelLabel){
 giftPanel.innerHTML='';
 const card=document.createElement('div');
 card.style.cssText='width:min(440px,92vw);max-height:86vh;overflow:auto;background:rgba(30,20,48,.96);border:1px solid rgba(255,190,90,.55);border-radius:18px;padding:18px;color:#ffe9c4;box-shadow:0 18px 50px rgba(0,0,0,.5)';
-const h=document.createElement('div'); h.style.cssText='font-size:19px;font-weight:700;margin-bottom:4px'; h.textContent=title; card.appendChild(h);
-const s2=document.createElement('div'); s2.style.cssText='font-size:13px;opacity:.75;margin-bottom:12px'; s2.textContent=sub; card.appendChild(s2);
+const h=document.createElement('div'); h.style.cssText='font-size:19px;font-weight:700;margin-bottom:4px'; h.textContent=dynT(title); card.appendChild(h);
+const s2=document.createElement('div'); s2.style.cssText='font-size:13px;opacity:.75;margin-bottom:12px'; s2.textContent=dynT(sub); card.appendChild(s2);
 for (const r of rows){
 const b=document.createElement('button');
 b.style.cssText='display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:7px 0;padding:8px 14px;border-radius:12px;border:1px solid rgba(255,214,150,.35);background:rgba(255,240,220,.07);color:#ffe9c4;cursor:pointer;font-size:15px';
-b.innerHTML=`<span style="font-size:21px">${r.icon}</span><span style="flex:1"><b>${r.name}</b>${r.desc?`<br><small style="opacity:.7">${r.desc}</small>`:''}</span>${r.right?`<span style="opacity:.85;font-size:13px">${r.right}</span>`:''}`;
+b.innerHTML=`<span style="font-size:21px">${r.icon}</span><span style="flex:1"><b>${dynT(r.name)}</b>${r.desc?`<br><small style="opacity:.7">${dynT(r.desc)}</small>`:''}</span>${r.right?`<span style="opacity:.85;font-size:13px">${dynT(r.right)}</span>`:''}`;
 b.onclick=r.onClick; card.appendChild(b);
 }
 const cancel=document.createElement('button');
 cancel.style.cssText='width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid rgba(255,214,150,.3);background:transparent;color:#ffe9c4;cursor:pointer;font-size:14px';
-cancel.textContent=cancelLabel||'先不买了'; cancel.onclick=()=>{ playSfx('click',0.7); closeGiftPanel(); };
+cancel.textContent=dynT(cancelLabel||'先不买了'); cancel.onclick=()=>{ playSfx('click',0.7); closeGiftPanel(); };
 card.appendChild(cancel);
 giftPanel.appendChild(card); giftPanel.style.display='flex';
 }
@@ -3084,7 +3212,7 @@ shootGun();
 });
 // 背包面板按钮
 const btnBag=document.createElement('button');
-btnBag.textContent='🎒 背包';
+btnBag.textContent=dynT('🎒 背包');
 btnBag.style.cssText='position:fixed;right:14px;top:118px;z-index:19;background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 16px;font-size:14px;cursor:pointer;display:none';
 document.body.appendChild(btnBag);
 btnBag.onclick=()=>{
@@ -3246,8 +3374,8 @@ btnFeedCat.classList.toggle('ready',feedReady);
 }
 function updateInteractTip(){
 const it=nearestInteract();
-let label=it?it.label:null;
-if (label&&IS_TOUCH) label=label.replace(/^E /,'').replace(' · F 喂香肠🌭',' · 🌭 喂食').replace(' · B 按铃铛🔔',' · 🔔 按铃');
+let label=it?dynT(it.label):null;
+if (label&&IS_TOUCH) label=label.replace(/^E /,'').replace(' · F ',' · ').replace(' · B ',' · ');
 if (label!==lastTipLabel){ lastTipLabel=label; // 只在变化时写DOM,免每帧布局
 interactTip.style.display=label?'block':'none';
 if (label) interactTip.textContent=label; }
@@ -3446,6 +3574,8 @@ closeDialog(); toast(`你走开了，${ch.name}目送你离开…`);
 function renderAff(changedId, delta){
 const rows=document.getElementById('affRows');
 rows.innerHTML='';
+const secH=txt=>{ const d=document.createElement('div'); d.className='affSec'; d.textContent=dynT(txt); rows.appendChild(d); };
+secH('人物');
 for (const ch of CHARACTERS){
 const row=document.createElement('div'); row.className='affRow';
 row.innerHTML=`<span class="dot" style="background:${ch.color}"></span>
@@ -3460,9 +3590,11 @@ row.appendChild(f);
 }
 rows.appendChild(row);
 }
-const grow=document.createElement('div'); grow.className='affRow';
-grow.innerHTML=`<span class="dot" style="background:#ff4040"></span><span class="who">罪恶值</span><span>😡</span><span class="bar"><i style="width:${Math.round(guilt)}%;background:linear-gradient(90deg,#ff9040,#ff3040)"></i></span><span class="val">${Math.round(guilt)}</span>`;
-rows.appendChild(grow);
+// 罪恶值与好感拆开:单独左上角边角小条,不进好感面板
+const gp=document.getElementById('guiltPanel');
+if (gp) gp.innerHTML=`<span>😡 ${dynT('罪恶值')}</span><span class="bar"><i style="width:${Math.round(guilt)}%"></i></span><span class="val">${Math.round(guilt)}</span>`;
+const div=document.createElement('div'); div.className='affDiv'; rows.appendChild(div);
+secH('动物');
 for (const c of cats){
 const crow=document.createElement('div'); crow.className='affRow';
 crow.innerHTML=`<span class="dot" style="background:${c.color}"></span><span class="who">${c.name}</span><span>${c.emoji}</span><span class="bar"><i style="width:${Math.min(100,c.aff*4)}%"></i></span><span class="val">${c.aff}</span>`;
@@ -3714,7 +3846,7 @@ let aiAbort=null; // 进行中的 AI 请求，离开对话时中止，避免 bus
 function showLine(line){
 const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
-if (line.who==='narrate'){ dlgName.textContent='旁白'; dlgName.style.background='#5a5470';
+if (line.who==='narrate'){ dlgName.textContent=dynT('旁白'); dlgName.style.background='#5a5470';
 dlgAvatarEl.style.display='none';
 for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }}
 else if (ch){ dlgName.textContent=ch.name;
@@ -3902,8 +4034,8 @@ dlgNext.textContent='';
 setExpr(id,'nrm');
 // 思考中指示
 let dots=0;
-dlgText.textContent='思考中';
-const thinkTimer=setInterval(()=>{ dots=(dots+1)%4; dlgText.textContent='思考中'+'·'.repeat(dots); },350);
+dlgText.textContent=dynT('思考中');
+const thinkTimer=setInterval(()=>{ dots=(dots+1)%4; dlgText.textContent=dynT('思考中')+'·'.repeat(dots); },350);
 const stopThink=()=>clearInterval(thinkTimer);
 const hist=histories[id];
 hist.push({role:'user',content:playerText});
@@ -3946,10 +4078,10 @@ break;
 hist.pop();
 stopThink();
 if (talkingTo===id){
-dlgName.textContent='系统';
+dlgName.textContent=dynT('系统');
 dlgAvatarEl.style.display='none';
 dlgName.style.background='#8a3b5e';
-dlgText.textContent=`AI 请求失败：${err&&err.name==='AbortError'?'请求超时（45 秒没有响应）':err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`;
+dlgText.textContent=dynT(`AI 请求失败：${err&&err.name==='AbortError'?dynT('请求超时（45 秒没有响应）'):err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`);
 dlgNext.textContent='';
 optsBox.innerHTML=''; optsBox.style.display='flex';
 for (const [label,fn] of [['重试',()=>askAI(id,playerText)],
@@ -4121,7 +4253,7 @@ const dl=document.getElementById('cfgModelList');
 dl.innerHTML='';
 modelPick.innerHTML='';
 const ph=document.createElement('option');
-ph.value=''; ph.textContent='— 从 '+ids.length+' 个模型里选一个 —';
+ph.value=''; ph.textContent=dynT('— 从 '+ids.length+' 个模型里选一个 —');
 modelPick.appendChild(ph);
 ids.forEach(id=>{
 const o1=document.createElement('option'); o1.value=id; dl.appendChild(o1);
@@ -4169,7 +4301,7 @@ const ids=TTS_MODEL_PRESETS.map(p=>p[0]);
 const dl=document.getElementById('cfgTtsModelList');
 dl.innerHTML=''; ttsModelPick.innerHTML='';
 const ph=document.createElement('option');
-ph.value=''; ph.textContent='— 从 '+ids.length+' 个语音模型里选一个 —';
+ph.value=''; ph.textContent=dynT('— 从 '+ids.length+' 个语音模型里选一个 —');
 ttsModelPick.appendChild(ph);
 ids.forEach(id=>{
 const o1=document.createElement('option'); o1.value=id;
@@ -4287,7 +4419,7 @@ if (vm) prefs.ttsModel=vm; // 用音色对应的模型合成（qwen/cosyvoice �
 savePrefs(); // fetchTtsUrl 会 reloadPrefs，必须把试听的临时音色/模型落盘才不被冲掉
 voiceWarned={}; // 试听失败每次都 toast，不吃对话时的只报一次
 const oldText=btn?btn.textContent:'';
-if (btn){ btn.disabled=true; btn.textContent='合成中…'; }
+if (btn){ btn.disabled=true; btn.textContent=dynT('合成中…'); }
 try{
 stopVoice();
 const url=await fetchTtsUrl({who:charId,text:AUDITION_LINES[charId]||'你好呀。',tts:AUDITION_TTS[langOf(prefs.voiceLang)]});
@@ -4423,7 +4555,7 @@ it.classList.toggle('sel',it.dataset.voiceId===id));
 voiceStat('已填入音色'+(vm?'，语音模型已切到 '+vm:'')+'；点「试听」听听，保存设置后生效');
 };
 const play=document.createElement('button');
-play.type='button'; play.className='voiceItemPlay'; play.textContent='▶ 试听';
+play.type='button'; play.className='voiceItemPlay'; play.textContent=t('▶ 试听');
 play.onclick=()=>auditionVoice(list.dataset.char, id, play);
 item.appendChild(main); item.appendChild(play);
 list.appendChild(item);
@@ -4542,7 +4674,7 @@ location.reload();
 // 剧情记录面板
 document.getElementById('btnLog').onclick=()=>{
 const list=document.getElementById('logList');
-if (!logEntries.length) list.innerHTML='<div class="empty">还没有聊过天，走近她们说说话吧</div>';
+if (!logEntries.length) list.innerHTML='<div class="empty">'+dynT('还没有聊过天，走近她们说说话吧')+'</div>';
 else list.innerHTML=logEntries.map(e=>{
 const ch=CHARACTERS.find(c=>c.name===e.who);
 const color=ch?ch.color:(e.who==='旁白'?'#9a8fc0':'#ffd9a0');
@@ -4572,16 +4704,25 @@ const end=()=>{ if(off)off(); el.classList.remove('on'); };
 el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end); el.addEventListener('pointerleave',end);
 };
 bindHold('btnJump',()=>tryJump());
-bindHold('btnRun',()=>{ touchRun=true; },()=>{ touchRun=false; });
+// 跑步键点一下锁定、再点解锁(不用一直按住,方便边摇杆边跑);pointerdown触发,多指触控不被摇杆抢
+document.getElementById('btnRun').addEventListener('pointerdown',e=>{
+e.preventDefault(); e.stopPropagation();
+touchRun=!touchRun;
+e.currentTarget.classList.toggle('on',touchRun);
+toast(touchRun?'🏃 奔跑锁定，再点一次解锁':'奔跑解锁');
+});
 // 手机互动键=键盘E,香肠键=键盘F(骑车时是铃铛=键盘B);pointerdown触发免点击延迟,preventDefault防拖视角/双击缩放
 const bindTap=(id,fn)=>{ const el=document.getElementById(id);
 el.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); fn(); }); };
 bindTap('btnInteract',()=>{ if (started&&!talkingTo){ if (nearestInteract()) doInteract(); else toast('走近人物/小猫/售货机等再点互动'); } });
 bindTap('btnFeedCat',()=>{ if (!started||talkingTo) return; if (riding) ringBell(); else feedCat(); });
-document.getElementById('btnCrouch').onclick=e=>{
+// 蹲键用pointerdown不用onclick:摇杆手指按住走动时,另一指点蹲也要立刻生效(onclick在多指触控下常被吞)
+document.getElementById('btnCrouch').addEventListener('pointerdown',e=>{
+e.preventDefault(); e.stopPropagation();
+if (riding) return;
 crouchToggle=!crouchToggle;
 e.currentTarget.classList.toggle('on',crouchToggle);
-};
+});
 // 自动存档：定时 + 关页面
 setInterval(()=>{ if (started) saveState(); },3000);
 addEventListener('beforeunload',saveState);
@@ -4592,8 +4733,8 @@ const fsBtn=document.getElementById('btnFullscreen');
 const FS_OK=!!(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen);
 function isFullscreen(){ return !!(document.fullscreenElement||document.webkitFullscreenElement); }
 function syncFullscreenBtn(){
-if (!FS_OK){ fsBtn.textContent='全屏（此浏览器不支持）'; fsBtn.disabled=true; fsBtn.style.opacity=.45; return; }
-fsBtn.textContent=isFullscreen()?'退出全屏':'进入全屏';
+if (!FS_OK){ fsBtn.textContent=dynT('全屏（此浏览器不支持）'); fsBtn.disabled=true; fsBtn.style.opacity=.45; return; }
+fsBtn.textContent=dynT(isFullscreen()?'退出全屏':'进入全屏');
 const sm=document.getElementById('btnStartFullscreen');
 if (sm) sm.textContent=isFullscreen()?'退出全屏':'⛶ 全屏游玩';
 }
