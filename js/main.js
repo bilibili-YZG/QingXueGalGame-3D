@@ -429,8 +429,7 @@ BUILDING_ROW.push(...row);
 }
 for (const b of BUILDING_ROW) if (BLD[b.k].shop) shopSpots.push({name:BLD[b.k].shop,x:b.side*7.55,z:b.z});
 window.__buildingRow=BUILDING_ROW;
-// 建筑缝隙封口:连排模型高低深浅不一,接缝处会露出远景虚空。后面加连续背景墙(缝里看是邻楼墙面),
-// 每道接缝街面加绿植柱+花坛+小招牌封口,看着像店与店之间的绿化隔断,不怪不露远景。
+// 建筑缝隙:只补背景墙(缝里看是邻楼墙面,不露远景),不加绿植柱/招牌/花坛。
 {
 const backTex=buildingTexture('#6a5578',.34); backTex.repeat.set(16,1);
 for (const side of [-1,1]){
@@ -438,33 +437,6 @@ const wall=new THREE.Mesh(new THREE.BoxGeometry(0.6,14,86),
 new THREE.MeshBasicMaterial({map:backTex,color:0xb8a8c8}));
 wall.position.set(side*13.6,7-1.5,-7); scene.add(wall); // z-50..36,底埋地下
 }
-const hedgeMatG=new THREE.MeshStandardMaterial({color:0x4e7a45,roughness:1,flatShading:true});
-const planterMatG=new THREE.MeshStandardMaterial({color:0x9a8fa8,roughness:.9,flatShading:true});
-const signCols=['#8a3b5e','#31556e','#5e4a8a','#7a5a2e'];
-let gapCount=0;
-for (const side of [-1,1]){
-const row=BUILDING_ROW.filter(b=>b.side===side).sort((a,b)=>a.z-b.z);
-for (let i=0;i<row.length-1;i++){
-const bz=(row[i].z+row[i].w/2+row[i+1].z-row[i+1].w/2)/2; gapCount++;
-const hedge=new THREE.Mesh(new THREE.BoxGeometry(0.42,3.1,0.42),hedgeMatG);
-hedge.position.set(side*8.48,1.55,bz); hedge.castShadow=true; hedge.receiveShadow=true; scene.add(hedge);
-for(let j=0;j<11;j++){ const ball=new THREE.Mesh(new THREE.IcosahedronGeometry(0.24+((j*37)%10)*0.014,0),hedgeMatG);
-ball.position.set(side*8.48+((j%3)-1)*0.13,0.42+j*0.27,bz+(((j*53)%10)/10-0.5)*0.36);
-scene.add(ball); }
-const planter=new THREE.Mesh(new THREE.BoxGeometry(0.72,0.42,0.72),planterMatG);
-planter.position.set(side*8.48,0.21,bz); planter.castShadow=true; planter.receiveShadow=true; scene.add(planter);
-const signTex=canvasTex(128,256,(g,w,h)=>{ g.fillStyle=signCols[gapCount%4]; g.fillRect(0,0,w,h);
-g.strokeStyle='rgba(255,238,201,.9)'; g.lineWidth=5; g.strokeRect(8,8,w-16,h-16);
-g.fillStyle='#ffeec9'; g.font='bold 64px sans-serif'; g.textAlign='center';
-g.fillText('🌸',w/2,86); g.font='bold 40px "PingFang SC","Microsoft YaHei",sans-serif';
-'学院路'.split('').forEach((ch,ci)=>g.fillText(ch,w/2,150+ci*44)); });
-const sign=new THREE.Mesh(new THREE.PlaneGeometry(0.34,0.68),
-new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));
-sign.position.set(side*8.20,2.35,bz); sign.rotation.y=side<0?Math.PI/2:-Math.PI/2; scene.add(sign);
-COLLIDERS.push({minX:Math.min(side*8.48-0.36,side*8.48+0.36),maxX:Math.max(side*8.48-0.36,side*8.48+0.36),
-minZ:bz-0.36,maxZ:bz+0.36,label:'gap-hedge'});
-}}
-window.__buildingGapsSealed=gapCount;
 }
 function buildingTexture(base, litRatio){
 return canvasTex(256,512,(g,w,h)=>{
