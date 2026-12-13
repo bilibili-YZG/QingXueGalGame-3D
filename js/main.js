@@ -7,13 +7,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const SPRITE_MODE = new URLSearchParams(location.search).get('sprites') === 'remote'? 'remote': 'local';
 const REMOTE_BASE = 'https://aigal.slpd.club/assets/sprites/';
 const CHARACTERS = [
-{ id:'znyx', name:'张宁远', height:1.53, color:'#b78fff', pos:[-5.3,-7], remotePrefix:'spr_znyx_cas_', model:'assets/models/znyx.glb',
+{ id:'znyx', name:'张宁远', height:1.53, color:'#b78fff', pos:[-6.1,-19], remotePrefix:'spr_znyx_cas_', model:'assets/models/znyx.glb',
 persona:'张宁远（性转女版），高二(4)班，编程高手，懂 AI，会调模型写提示词。话不多，冷静直接，爱用技术梗；聊代码和 AI 滔滔不绝，别的就「嗯」「哦」。灰紫双马尾、黑紫耳机挂脖、紫水晶吊坠，清冷慵懒，半睁着眼像没睡醒。硬件一窍不通。'},
-{ id:'cyjg', name:'常一江', height:1.62, color:'#ffb35c', pos:[5.3,1.5], remotePrefix:'spr_cyjg_cas_', model:'assets/models/cyjg.glb',
+{ id:'cyjg', name:'常一江', height:1.62, color:'#ffb35c', pos:[6.1,1.5], remotePrefix:'spr_cyjg_cas_', model:'assets/models/cyjg.glb',
 persona:'常一江（性转女版），高二(4)班体委，玩家（转校生）的同桌，年级睡神。傲娇嘴硬爱呛人但仗义，谁有难处她第一个到；怕苦爱吃甜，被夸耳尖发红；口癖「……无语」「别问，问就是祖传」。家里开豆浆铺，凌晨四点帮爷爷磨豆浆，每天只喝一杯冰豆浆。紫发长发、淡紫卫衣。'},
-{ id:'ljy', name:'李佳瑜', height:1.70, color:'#ff8fb5', pos:[-5.3,9.5], remotePrefix:'spr_ljy_sch_', model:'assets/models/ljy.glb',
+{ id:'ljy', name:'李佳瑜', height:1.70, color:'#ff8fb5', pos:[-6.1,17], remotePrefix:'spr_ljy_sch_', model:'assets/models/ljy.glb',
 persona:'李佳瑜，高二(4)班班长，自称「本班情报中心，有事问我，没事也问我」。活泼八卦嗓门大，消息灵通，热心肠爱撮合别人；有点水仙又有点容貌焦虑；语速快感叹号多，口癖「66」「别这么说」。栗色长发、紫色蝴蝶结发带、细框眼镜。'},
-{ id:'ctrx', name:'陈天睿', height:1.38, color:'#ff5c5c', pos:[5.3,-12], remotePrefix:'spr_ctrx_sch_', model:'assets/models/ctrx.glb',
+{ id:'ctrx', name:'陈天睿', height:1.38, color:'#ff5c5c', pos:[6.1,27], remotePrefix:'spr_ctrx_sch_', model:'assets/models/ctrx.glb',
 persona:'陈天睿（性转女版），高二(4)班，戏剧社导演。个子娇小像小女孩，气场却极强，排起戏来是说一不二的暴君导演；命令式短句、感叹号多，自称「导演」，口头禅「不许拒绝！我是导演，你们的拒绝一律驳回！」；被叫「豆丁」或被当小孩子会当场炸毛。黑色卷曲短发、大一号红色贝雷帽、白色 X 发夹、红色短斗篷、深紫大蝴蝶结领结。'},
 ];
 const EXPRS = ['nrm','hap','shy','sur','ann','irr','dis','cry'];
@@ -175,8 +175,8 @@ g.fillStyle='#575263'; g.fillRect(0,0,w,h);
 for(let i=0;i<2600;i++){ g.fillStyle=`rgba(${140+Math.random()*60},${135+Math.random()*50},${160+Math.random()*50},${Math.random()*.14})`;
 g.fillRect(Math.random()*w,Math.random()*h,2,2);}
 g.fillStyle='rgba(255,220,130,.85)'; g.fillRect(w/2-3,18,6,96); // 中央虚线
-},1,26);
-const road = new THREE.Mesh(new THREE.PlaneGeometry(8,90),
+},1,31);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(8.8,108),
 new THREE.MeshStandardMaterial({map:roadTex, roughness:.95}));
 road.rotation.x=-Math.PI/2; road.receiveShadow=true; scene.add(road);
 
@@ -187,23 +187,23 @@ for(let i=0;i<=4;i++){ g.beginPath();g.moveTo(i*64,0);g.lineTo(i*64,h);g.stroke(
 g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke();}
 for(let i=0;i<1500;i++){ g.fillStyle=`rgba(50,42,66,${Math.random()*.16})`;
 g.fillRect(Math.random()*w,Math.random()*h,2,2);}
-},1.6,44);
+},1.9,53);
 for (const s of [-1,1]){
-const walk = new THREE.Mesh(new THREE.BoxGeometry(3.4,0.14,90),
+const walk = new THREE.Mesh(new THREE.BoxGeometry(4.0,0.14,108),
 new THREE.MeshStandardMaterial({map:walkTex, roughness:.95}));
-walk.position.set(s*5.7,0.07,0); walk.receiveShadow=true; scene.add(walk);
+walk.position.set(s*6.4,0.07,0); walk.receiveShadow=true; scene.add(walk);
 // 路缘石黄黑条
-const curbTex = canvasTex(128,16,(g,w,h)=>{ for(let i=0;i<8;i++){ g.fillStyle=i%2?'#2c2c34':'#e8b93c'; g.fillRect(i*16,0,16,h);}},40,1);
-const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.15,90),
+const curbTex = canvasTex(128,16,(g,w,h)=>{ for(let i=0;i<8;i++){ g.fillStyle=i%2?'#2c2c34':'#e8b93c'; g.fillRect(i*16,0,16,h);}},48,1);
+const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.15,108),
 new THREE.MeshStandardMaterial({map:curbTex}));
-curb.position.set(s*4.05,0.075,0); curb.receiveShadow=true; scene.add(curb);
+curb.position.set(s*4.45,0.075,0); curb.receiveShadow=true; scene.add(curb);
 }
 // 斑马线
 const zebra = new THREE.Group();
 for(let i=0;i<7;i++){
-const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.72,3.1),
+const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.8,3.1),
 new THREE.MeshStandardMaterial({color:0xf2ead8, roughness:.9}));
-stripe.rotation.x=-Math.PI/2; stripe.position.set(-3.3+i*1.1,0.012,5.2);
+stripe.rotation.x=-Math.PI/2; stripe.position.set(-3.85+i*1.28,0.012,5.2);
 stripe.receiveShadow=true; zebra.add(stripe);
 }
 scene.add(zebra);
@@ -232,15 +232,15 @@ g.strokeStyle='rgba(0,0,0,.35)'; g.strokeRect(x,y,30,28);
 const palette = ['#8a6f8c','#96787a','#7c779c','#8f7686','#7f6c88','#8c7084','#767091','#9a7f78'];
 let shopIdx = 0;
 for (const side of [-1,1]){
-let z = -42;
-while (z < 42){
+let z = -50;
+while (z < 50){
 const depth = 7+Math.random()*5, height = 9+Math.random()*13, width = 6;
 const tex = buildingTexture(palette[(Math.random()*palette.length)|0],.42);
 const sideMat = new THREE.MeshStandardMaterial({map:tex, roughness:.92});
 const roofMat = new THREE.MeshStandardMaterial({color:0x3a3049, roughness:1});
 const b = new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),
 [sideMat,sideMat,roofMat,roofMat,sideMat,sideMat]);
-b.position.set(side*(7.4+width/2), height/2, z+depth/2);
+b.position.set(side*(8.4+width/2), height/2, z+depth/2);
 b.castShadow = false; b.receiveShadow = true; scene.add(b); // 建筑投影会罩住整条街，只接收
 // 一层店铺招牌
 if (Math.random()<.85){
@@ -254,7 +254,7 @@ g.textAlign='center'; g.textBaseline='middle'; g.fillText(name,w/2,h/2+2);
 });
 const sign = new THREE.Mesh(new THREE.PlaneGeometry(depth*.86,1.05),
 new THREE.MeshBasicMaterial({map:signTex}));
-sign.position.set(side*7.36, 3.1, z+depth/2); shopSpots.push({name,x:side*6.55,z:z+depth/2});
+sign.position.set(side*8.36, 3.1, z+depth/2); shopSpots.push({name,x:side*7.55,z:z+depth/2});
 sign.rotation.y = side<0? Math.PI/2: -Math.PI/2;
 scene.add(sign);
 // 店面玻璃（暖光）
@@ -271,7 +271,7 @@ for(let i=1;i<4;i++){ g.beginPath(); g.moveTo(i*w/4,0); g.lineTo(i*w/4,h); g.str
 });
 const glass = new THREE.Mesh(new THREE.PlaneGeometry(depth*.8,2.3),
 new THREE.MeshBasicMaterial({map:glassTex}));
-glass.position.set(side*7.38, 1.3, z+depth/2);
+glass.position.set(side*8.38, 1.3, z+depth/2);
 glass.rotation.y = side<0? Math.PI/2: -Math.PI/2;
 scene.add(glass);
 }
@@ -299,7 +299,7 @@ g.fillStyle=gr; g.fillRect(0,0,128,128);
 const lampBulbs=[], lampGlows=[], lampLights=[], lampSpots=[], treeGroups=[];
 {
 const poleMat = new THREE.MeshStandardMaterial({color:0x2e2a3a, roughness:.6, metalness:.5});
-for (let z=-36; z<=36; z+=12) for (const s of [-1,1]){
+for (let z=-42; z<=42; z+=12) for (const s of [-1,1]){ if(s>0&&z>36) continue;
 const g = new THREE.Group();
 const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,4.6,8), poleMat);
 pole.position.y=2.3; pole.castShadow=true; g.add(pole);
@@ -310,14 +310,14 @@ new THREE.MeshBasicMaterial({color:0xffe2ae}));
 bulb.position.set(-s*1.28,4.78,0); g.add(bulb); lampBulbs.push(bulb);
 const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex, transparent:true, depthWrite:false}));
 glow.scale.set(1.9,1.9,1); glow.position.copy(bulb.position); g.add(glow); lampGlows.push(glow);
-g.position.set(s*6.7,0.14,z + (s>0?6:0));
-scene.add(g); lampSpots.push({x:s*6.7,z:z+(s>0?6:0),bulb,glow,on:true});
+g.position.set(s*7.7,0.14,z + (s>0?6:0));
+scene.add(g); lampSpots.push({x:s*7.7,z:z+(s>0?6:0),bulb,glow,on:true});
 }
 const trunkMat = new THREE.MeshStandardMaterial({color:0x4a3828, roughness:1});
 const leafMats = [0x4e6e4a,0x5d7a4c,0x6e7a45,0x7a6a45].map(c=>
 new THREE.MeshStandardMaterial({color:c, roughness:1, flatShading:true}));
 // 树位写死在两盏路灯正中间（路灯:左 z=-36..36/12,右错6），与路灯/豆浆铺桌椅/售货机全错开，防穿模
-const TREE_SPOTS={ '-1':[-30,-18,-6,18,30], '1':[-24,12,24] }; // 左6、右-12 换真樱花树模型(面数大只放2棵,见道具区),右侧 z=0 豆浆铺门口不种
+const TREE_SPOTS={ '-1':[-36,-12,0,36], '1':[-30,-18,18] }; // 两灯正中间;其余段位让给樱花树/长椅/学习角/豆浆铺桌椅,防穿模
 for (const s of [-1,1]) for (const z of TREE_SPOTS[String(s)]){
 const g=new THREE.Group();
 const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.10,.17,3.0,7),trunkMat);
@@ -328,21 +328,21 @@ leafMats[(Math.random()*leafMats.length)|0]);
 blob.position.set((Math.random()-.5)*.7, 2.55+Math.random()*.55, (Math.random()-.5)*.7); // 冠底压到树干上段并互相重叠
 blob.castShadow=true; g.add(blob);
 }
-g.position.set(s*6.7,0.14,z); g.userData={x:s*6.7,z,shake:0};
+g.position.set(s*7.7,0.14,z); g.userData={x:s*7.7,z,shake:0};
 scene.add(g); treeGroups.push(g);
 }
 }
 
 /* ================= 昼夜与天气 ================= */
 // 夜晚路灯真光源（沿街 4 盏点光源，够照亮路面又不拖性能）
-for (const [lx,lz] of [[-5.4,-27],[5.4,-9],[-5.4,9],[5.4,27]]){
+for (const [lx,lz] of [[-6.2,-36],[6.2,-12],[-6.2,12],[6.2,36]]){
 const pl=new THREE.PointLight(0xffb36b,0,17,1.6); pl.position.set(lx,4.6,lz);
 scene.add(pl); lampLights.push(pl);
 }
 // 雨雪粒子（Points 循环下落，范围覆盖整条街道）
 function makePrecip(count,size,color,opacity){
 const pos=new Float32Array(count*3);
-for (let i=0;i<count;i++){ pos[i*3]=(Math.random()-.5)*20; pos[i*3+1]=Math.random()*15; pos[i*3+2]=(Math.random()-.5)*84; }
+for (let i=0;i<count;i++){ pos[i*3]=(Math.random()-.5)*24; pos[i*3+1]=Math.random()*15; pos[i*3+2]=(Math.random()-.5)*104; }
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 const pts=new THREE.Points(geo,new THREE.PointsMaterial({size,color,transparent:true,opacity,depthWrite:false}));
@@ -359,7 +359,7 @@ gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,128,128
 });
 const steamSprites=[];
 {
-const spots=[[6.65,1.02,-3.8],[6.65,1.02,2.7],[7.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
+const spots=[[7.65,1.02,-4.6],[7.65,1.02,5.4],[8.0,1.25,0.5]]; // 两组桌子 + 店面蒸笼摊位
 for (let i=0;i<42;i++){
 const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0,depthWrite:false}));
 const base=spots[i%spots.length];
@@ -373,7 +373,7 @@ const sakuraSpeed=new Float32Array(360).map(()=>0.35+Math.random()*0.5);
 const sakuraPts=(()=>{
 const count=360,pos=new Float32Array(count*3);
 for (let i=0;i<count;i++){ const side=Math.random()<0.5?-1:1;
-pos[i*3]=side*(3.5+Math.random()*4.5); pos[i*3+1]=Math.random()*7; pos[i*3+2]=(Math.random()-.5)*80; }
+pos[i*3]=side*(4+Math.random()*5); pos[i*3+1]=Math.random()*7; pos[i*3+2]=(Math.random()-.5)*100; }
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 const pts=new THREE.Points(geo,new THREE.PointsMaterial({size:0.16,map:steamTex,color:0xff9ec4,transparent:true,opacity:0.9,depthWrite:false}));
@@ -854,14 +854,14 @@ applyCharMode(); applyFaceTex(o);
 
 /* ================= 街道道具：常家豆浆铺门口桌椅 ================= */
 // 豆浆铺固定在 +x 侧 z≈0.5（常一江家），招牌/店面玻璃盖在随机建筑前，保证桌椅有店可依
-const PROP_OBSTACLES=[[6.65,-3.8],[6.65,2.7],[6.85,-8.5],[-6.8,-15],[-6.55,9],[-6.55,-21],[6.85,15.5],[-6.4,6],[6.4,-12]]; // 溜达选点避让(含长椅/学习角/樱花树)
+const PROP_OBSTACLES=[[7.65,-4.6],[7.65,5.4],[7.85,-16],[-7.8,-24],[-7.55,24],[-7.55,-33],[7.85,30],[-7.4,15],[7.4,-21]]; // 溜达选点避让(扩街后分段:桌椅/售货机/自行车/长椅/学习角/樱花树)
 {
 const signTex=canvasTex(512,96,(g,w,h)=>{ g.fillStyle='#6e4a2f'; g.fillRect(0,0,w,h);
 g.strokeStyle='rgba(255,230,180,.8)'; g.lineWidth=4; g.strokeRect(6,6,w-12,h-12);
 g.fillStyle='#ffeec9'; g.font='bold 52px "PingFang SC","Microsoft YaHei",sans-serif';
 g.textAlign='center'; g.textBaseline='middle'; g.fillText('常家豆浆铺',w/2,h/2+2); });
 const sign=new THREE.Mesh(new THREE.PlaneGeometry(7.6,1.05),new THREE.MeshBasicMaterial({map:signTex}));
-sign.position.set(7.30,3.1,0.5); sign.rotation.y=-Math.PI/2; scene.add(sign);
+sign.position.set(8.30,3.1,0.5); sign.rotation.y=-Math.PI/2; scene.add(sign);
 const glassTex=canvasTex(256,128,(g,w,h)=>{ const gr=g.createLinearGradient(0,0,0,h);
 gr.addColorStop(0,'#e8a86b'); gr.addColorStop(1,'#9a5f46'); g.fillStyle=gr; g.fillRect(0,0,w,h);
 g.fillStyle='rgba(70,40,50,.55)'; for(let i=0;i<5;i++) g.fillRect(14+i*50,58+((i*37)%26),30,70);
@@ -869,7 +869,7 @@ g.fillStyle='rgba(255,240,200,.5)'; g.fillRect(0,10,w,16);
 g.strokeStyle='rgba(40,26,40,.9)'; g.lineWidth=7; g.strokeRect(0,0,w,h);
 for(let i=1;i<4;i++){ g.beginPath(); g.moveTo(i*w/4,0); g.lineTo(i*w/4,h); g.stroke(); } });
 const glass=new THREE.Mesh(new THREE.PlaneGeometry(7.2,2.3),new THREE.MeshBasicMaterial({map:glassTex}));
-glass.position.set(7.33,1.3,0.5); glass.rotation.y=-Math.PI/2; scene.add(glass);
+glass.position.set(8.33,1.3,0.5); glass.rotation.y=-Math.PI/2; scene.add(glass);
 }
 // 道具模型归一：按目标高度缩放、XZ 居中、脚底落人行道面 y=0.14，投/收阴影
 function loadProp(url,targetH,spots){
@@ -896,11 +896,11 @@ window.__propsReady=(window.__propsReady||0)+1;
 // 两组：一桌配三凳（靠店面一侧不放凳，免得堵门），贴店面摆不挡溜达带
 // 凳子用无豆浆的普通凳(soy-stool模型自带豆浆碗,每凳一碗太怪);豆浆碗只在桌上放一碗
 // 第一组 z=-3.8:避开右侧路灯 z=-6(旧 z=-5.4 桌贴杆、凳 z=-6.15 灯杆直接插进凳子)
-loadProp('assets/models/breakfast-table.glb',0.78,[[6.65,-3.8,0.3],[6.65,2.7,-0.2]]);
+loadProp('assets/models/breakfast-table.glb',0.78,[[7.65,-4.6,0.3],[7.65,5.4,-0.2]]);
 loadProp('assets/models/stool.glb',0.45,[
-[6.65,-4.55,0],[6.65,-3.05,2.8],[5.95,-3.8,1.2],
-[6.65,1.95,0.5],[6.65,3.45,3.1],[5.95,2.7,-1.0]]);
-for (const tz of [-3.8,2.7]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
+[7.65,-5.35,0],[7.65,-3.85,2.8],[6.95,-4.6,1.2],
+[7.65,4.65,0.5],[7.65,6.15,3.1],[6.95,5.4,-1.0]]);
+for (const tz of [-4.6,5.4]){ // 每桌一碗豆浆:白瓷碗+奶白豆浆面+蓝边
 const bowl=new THREE.Group();
 const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.05,0.055,20,1,true),
 new THREE.MeshStandardMaterial({color:0xf6f2ea,roughness:0.35,side:THREE.DoubleSide}));
@@ -914,19 +914,19 @@ soy.rotation.x=-Math.PI/2; soy.position.y=0.05; bowl.add(soy);
 const foot=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.012,16),
 new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:0.4}));
 foot.position.y=0.006; bowl.add(foot);
-bowl.position.set(6.5,0.14+0.78,tz+0.12); scene.add(bowl);
+bowl.position.set(7.5,0.14+0.78,tz+0.12); scene.add(bowl);
 }
 // 售货机摆街边（豆浆铺同侧往南，贴店面朝马路）
-loadProp('assets/models/vending.glb',1.85,[[6.85,-8.5,-Math.PI/2]]);
+loadProp('assets/models/vending.glb',1.85,[[7.85,-16,-Math.PI/2]]);
 // 售货机发光面：夜晚橱窗透光（光晕+点光源，applyEnv 按路灯量调）
 const vendingGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,color:0xbfe3ff,transparent:true,opacity:0,depthWrite:false}));
-vendingGlow.scale.set(2.2,2.6,1); vendingGlow.position.set(6.35,1.15,-8.5); scene.add(vendingGlow);
+vendingGlow.scale.set(2.2,2.6,1); vendingGlow.position.set(7.35,1.15,-16); scene.add(vendingGlow);
 const vendingLight=new THREE.PointLight(0xbfe3ff,0,7,1.6);
-vendingLight.position.set(6.1,1.2,-8.5); scene.add(vendingLight);
+vendingLight.position.set(7.1,1.2,-16); scene.add(vendingLight);
 window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 // 真模型三件(Drive:樱花树/长椅/学习角,已压缩):位置全在路灯与低模树正中间错开,防穿模
 // 樱花树:高3.2m,宽沿街向(ry=PI/2),树冠不进店面;登记进 treeGroups,E摇树落樱花同低模树
-const SAKURA_SPOTS=[[-6.4,6],[6.4,-12]];
+const SAKURA_SPOTS=[[-7.4,15],[7.4,-21]];
 gltfLoader.load('assets/models/sakura.glb',gltf=>{
 const proto=gltf.scene;
 proto.traverse(n=>{ if(n.isMesh){ n.castShadow=false; n.receiveShadow=true; } }); // 树冠面数大,投影靠接触影,免拖帧率
@@ -946,16 +946,16 @@ scene.add(g); treeGroups.push(g);
 window.__sakuraReady=true;
 },undefined,err=>console.warn('樱花树模型加载失败',err));
 // 长椅:左侧人行道两张,靠店面朝马路(ry=PI/2 椅长沿街),可坐
-const BENCH_SPOTS=[[-6.55,9],[-6.55,-21]];
+const BENCH_SPOTS=[[-7.55,24],[-7.55,-33]];
 loadProp('assets/models/bench.glb',0.9,BENCH_SPOTS.map(([x,z])=>[x,z,Math.PI/2]));
 // 学习角(书架):右侧贴店面,朝马路,E翻书
-loadProp('assets/models/study-corner.glb',1.9,[[6.85,15.5,-Math.PI/2]]);
+loadProp('assets/models/study-corner.glb',1.9,[[7.85,30,-Math.PI/2]]);
 
 
 
 
 /* ================= 自行车：靠墙停放，E 骑行加速 + B 铃铛 ================= */
-const bike={group:new THREE.Group(),pos:[-6.8,-15],ready:false};
+const bike={group:new THREE.Group(),pos:[-7.8,-24],ready:false};
 let riding=false;
 bike.group.position.set(bike.pos[0],0.14,bike.pos[1]);
 bike.group.rotation.y=-Math.PI/2; // 车头(花篮端,模型本地-X)朝-Z沿街贴墙停放,不挡人行道
@@ -1041,9 +1041,9 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip){
   },undefined,err=>console.warn(name+'模型未到/加载失败(预留逻辑)',modelUrl));
   return c;
 }
-const cat=makeCat('cat','小猫',[5.2,6.5],'assets/models/cat.glb','xyl3d_cat_aff',19*Math.PI/180,0.11,
+const cat=makeCat('cat','小猫',[5.9,13],'assets/models/cat.glb','xyl3d_cat_aff',19*Math.PI/180,0.11,
   {Walking:0.11,Running:0.105,cat_idle:0.105,cat_idle1:0.115,cat_sajiao:0.10,cat_shuijiao:0.066});
-const doupi=makeCat('doupi','豆皮',[-5.2,-4.5],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
+const doupi=makeCat('doupi','豆皮',[-5.9,-9],'assets/models/doupi.glb','xyl3d_doupi_aff',71*Math.PI/180,0.28,
   {Walking:0.28,Running:0.27,cat_idle:0.26,cat_sajiao:0.255,cat_shuijiao:0.137});
 const cats=[cat,doupi];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
@@ -1066,16 +1066,16 @@ const next=c.actions[name];
 if (c.cur&&c.actions[c.cur]) c.actions[c.cur].fadeOut(0.35);
 next.reset().fadeIn(0.35).play(); c.cur=name;
 }
-function catGroundY(c){ return Math.abs(c.pos[0])>3.6?0.14:0; }
+function catGroundY(c){ return Math.abs(c.pos[0])>4.0?0.14:0; }
 function catAvoid(c){ // 推出桌椅/售货机/树/路灯/人物,防穿物体
-const obs=[...PROP_OBSTACLES,[6.85,-8.5]];
+const obs=[...PROP_OBSTACLES];
 for (const g of treeGroups) obs.push([g.userData.x,g.userData.z]);
 for (const l of lampSpots) obs.push([l.x,l.z]);
 for (const ch of CHARACTERS) obs.push(ch.pos);
 for (const [ox,oz] of obs){ const dx=c.pos[0]-ox,dz=c.pos[1]-oz,d=Math.hypot(dx,dz);
 if (d<0.55&&d>0.001){ c.pos[0]=ox+dx/d*0.55; c.pos[1]=oz+dz/d*0.55; } }
-c.pos[0]=THREE.MathUtils.clamp(c.pos[0],-6.5,6.5);
-c.pos[1]=THREE.MathUtils.clamp(c.pos[1],-34,34);
+c.pos[0]=THREE.MathUtils.clamp(c.pos[0],-7.5,7.5);
+c.pos[1]=THREE.MathUtils.clamp(c.pos[1],-42,42);
 }
 function updateOneCat(c,dt){
 if (!c.ready) return;
@@ -1155,13 +1155,13 @@ let EYE_H=EYE_H_BY_GENDER[profile.gender==='f'?'f':'m'];
 function applyEyeHeight(gender){
 EYE_H=EYE_H_BY_GENDER[gender==='f'?'f':'m'];
 }
-function groundY(x){ return Math.abs(x)>3.6?0.14:0; } // 人行道高 0.14，马路 0
+function groundY(x){ return Math.abs(x)>4.0?0.14:0; } // 人行道高 0.14，马路 0
 
 /* ================= 玩家移动与视角 ================= */
 const player = { pos:new THREE.Vector3(0,1.62,16), yaw:0.12, pitch:-0.04, vel:new THREE.Vector3()};
 if (savedPos && isFinite(savedPos.x) && isFinite(savedPos.z)){
-player.pos.x=THREE.MathUtils.clamp(savedPos.x,-6.6,6.6);
-player.pos.z=THREE.MathUtils.clamp(savedPos.z,-36,36);
+player.pos.x=THREE.MathUtils.clamp(savedPos.x,-7.6,7.6);
+player.pos.z=THREE.MathUtils.clamp(savedPos.z,-44,44);
 if (isFinite(savedPos.yaw)) player.yaw=savedPos.yaw;
 if (isFinite(savedPos.pitch)) player.pitch=THREE.MathUtils.clamp(savedPos.pitch,-0.9,0.9);
 }
@@ -1395,7 +1395,7 @@ document.body.appendChild(interactTip);
 const drinkCan=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.13,14),
 new THREE.MeshStandardMaterial({color:0xe04a5a,roughness:0.35,metalness:0.5}));
 drinkCan.visible=false; drinkCan.castShadow=true; scene.add(drinkCan); let canT=0;
-const STOOL_SPOTS=[[6.65,-4.55],[6.65,-3.05],[5.95,-3.8],[6.65,1.95],[6.65,3.45],[5.95,2.7]];
+const STOOL_SPOTS=[[7.65,-5.35],[7.65,-3.85],[6.95,-4.6],[7.65,4.65],[7.65,6.15],[6.95,5.4]];
 const SHOP_ITEMS={'学院路书店':'一本新漫画','奶茶店':'一杯珍珠奶茶','面包房':'一个奶油面包','文具店':'一支可爱钢笔','花店':'一束小雏菊','便利店':'一盒巧克力','面馆':'一碗热汤面','眼镜店':'一副新眼镜框','照相馆':'一张拍立得','常家豆浆铺':'一杯冰豆浆'};
 function nearestInteract(){
 if (!started||talkingTo) return null;
@@ -1409,13 +1409,13 @@ cands.push({kind:'char',id:near,d:Math.hypot(player.pos.x-ch.pos[0],player.pos.z
 for (const c of cats){ if(!c.ready) continue;
   const dCat=Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
   if (dCat<2.4) cands.push({kind:'cat',cat:c,d:dCat*0.8,label:`E 摸${c.name} · F 喂香肠🌭`}); }
-const dVend=Math.hypot(player.pos.x-6.85,player.pos.z+8.5);
+const dVend=Math.hypot(player.pos.x-7.85,player.pos.z+16);
 if (dVend<2.4) cands.push({kind:'vending',d:dVend,label:'E 售货机买饮料🥤'});
 for (const [x,z] of STOOL_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
 if (d<1.5) cands.push({kind:'sit',x,z,d:d+0.4,label:sitting?'E 站起来':'E 坐在豆浆凳子上'}); }
 for (const [x,z] of BENCH_SPOTS){ const d=Math.hypot(player.pos.x-x,player.pos.z-z);
 if (d<1.9) cands.push({kind:'sit',x:x+0.25,z,bench:true,d:d+0.4,label:sitting?'E 站起来':'E 坐在长椅上'}); }
-const dStudy=Math.hypot(player.pos.x-6.85,player.pos.z-15.5);
+const dStudy=Math.hypot(player.pos.x-7.85,player.pos.z-30);
 if (dStudy<2.2) cands.push({kind:'study',d:dStudy+0.3,label:'E 翻翻学习角的书📚'});
 for (const g of treeGroups){ const d=Math.hypot(player.pos.x-g.userData.x,player.pos.z-g.userData.z);
 if (d<1.9) cands.push({kind:'tree',g,d:d+0.6,label:'E 摇一摇树🌸'}); }
@@ -1565,8 +1565,8 @@ const sin=Math.sin(player.yaw), cos=Math.cos(player.yaw);
 const vx=(-sin*f + cos*s)*speed, vz=(-cos*f - sin*s)*speed;
 player.pos.x += vx*dt; player.pos.z += vz*dt;
 // 边界与碰撞
-player.pos.x = THREE.MathUtils.clamp(player.pos.x,-6.6,6.6);
-player.pos.z = THREE.MathUtils.clamp(player.pos.z,-36,36);
+player.pos.x = THREE.MathUtils.clamp(player.pos.x,-7.6,7.6);
+player.pos.z = THREE.MathUtils.clamp(player.pos.z,-44,44);
 for (const ch of CHARACTERS){
 const dx=player.pos.x-ch.pos[0], dz=player.pos.z-ch.pos[1];
 const d=Math.hypot(dx,dz);
@@ -1788,7 +1788,7 @@ const dist=1.95*(ch.height||1.6)+0.35; // 陈天睿≈3.04m … 李佳瑜≈3.67
 let tx=ch.pos[0]+dx*dist, tz=ch.pos[1]+dz*dist;
 // 拉远别撞墙/出街:横向超界就改从马路侧看她
 if (tx>6.3||tx<-6.3){ tx=ch.pos[0]-Math.sign(ch.pos[0])*dist*0.82; tz=ch.pos[1]+(dz>=0?1:-1)*dist*0.57; }
-tx=THREE.MathUtils.clamp(tx,-6.4,6.4); tz=THREE.MathUtils.clamp(tz,-35,35);
+tx=THREE.MathUtils.clamp(tx,-7.4,7.4); tz=THREE.MathUtils.clamp(tz,-43,43);
 const pitch=prefs.dlgPos==='bottom'? -0.34 : prefs.dlgPos==='mid'? -0.05 : 0.09;
 const yaw=Math.atan2(-(ch.pos[0]-tx),-(ch.pos[1]-tz));
 let dyaw=yaw-player.yaw; dyaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw));
@@ -2764,8 +2764,8 @@ addEventListener('orientationchange',()=>setTimeout(checkOrientation,60));
 checkOrientation(); syncFullscreenBtn();
 
 /* ================= 人物走动（在自家一侧人行道溜达） ================= */
-// 人行道 x 范围约 ±(4.0~7.4)，溜达带取 ±(4.7~6.3)；z 以出生点为中心 ±15
-const ROAM={ nearStop:3.2, modelSpeed:0.95, spriteSpeed:0.6, zRange:15 };
+// 人行道 x 范围约 ±(4.4~8.4)，溜达带取 ±(5.3~7.0)；z 以出生点为中心 ±13,四人分段不串段
+const ROAM={ nearStop:3.2, modelSpeed:0.95, spriteSpeed:0.6, zRange:13 };
 function initRoam(o,ch){
 o.roam={ state:'pause', t:0.5+Math.random()*6, target:null, yaw:0, speedK:0.8+Math.random()*0.35, lookYaw:0,
 home:[ch.pos[0],ch.pos[1]], side:Math.sign(ch.pos[0])||1, stepPhase:Math.random()*6 };
@@ -2773,8 +2773,8 @@ home:[ch.pos[0],ch.pos[1]], side:Math.sign(ch.pos[0])||1, stepPhase:Math.random(
 for (const ch of CHARACTERS) initRoam(charObjs[ch.id],ch);
 function pickRoamTarget(o,ch){
 for (let i=0;i<8;i++){
-const x=o.roam.side*(4.7+Math.random()*1.6);
-const z=THREE.MathUtils.clamp(o.roam.home[1]+(Math.random()*2-1)*ROAM.zRange,-32,32);
+const x=o.roam.side*(5.3+Math.random()*1.7);
+const z=THREE.MathUtils.clamp(o.roam.home[1]+(Math.random()*2-1)*ROAM.zRange,-40,40);
 if (Math.hypot(x-ch.pos[0],z-ch.pos[1])<3.5) continue;
 let clash=false;
 for (const c2 of CHARACTERS) if (c2!==ch && Math.hypot(x-c2.pos[0],z-c2.pos[1])<2.2) clash=true;
