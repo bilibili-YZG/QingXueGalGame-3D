@@ -453,13 +453,14 @@ renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; //
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.14; // 原神风:明亮清透不灰
 if('outputColorSpace' in renderer) renderer.outputColorSpace=THREE.SRGBColorSpace;
 document.getElementById('scene').appendChild(renderer.domElement);
-Object.defineProperty(window,'__perf',{configurable:true,get(){const r=renderer.info.render,m=renderer.info.memory;return{calls:r.calls,triangles:r.triangles,geometries:m.geometries,textures:m.textures,programs:renderer.info.programs?.length,dpr:renderer.getPixelRatio()};}});
+Object.defineProperty(window,'__perf',{configurable:true,get(){const r=renderer.info.render,m=renderer.info.memory;let pointLights=0;scene.traverse(n=>{if(n.isPointLight)pointLights++;});return{calls:r.calls,triangles:r.triangles,geometries:m.geometries,textures:m.textures,programs:renderer.info.programs?.length,dpr:renderer.getPixelRatio(),pointLights,shadowUpdates:window.__shadowUpdates||0,loadQueue:window.__loadQueue||null};}});
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xc791bd, 34, 125);
 const camera = new THREE.PerspectiveCamera(66, innerWidth/innerHeight, 0.1, 300);
 // ===== 二次元动漫渲染(GPT第9批):三档赛璐璐分段光照+人物rim/假描边+饱和,零后期 =====
 const animePatched=new WeakSet();
+const charFillUniform={value:0.22}; // 人物补光迁入shader(GPT优化1):不再每人一盏PointLight,applyModelBright按时段写
 function patchAnimeMaterial(m,character=false){
  if(!m||!m.isMeshStandardMaterial||animePatched.has(m)) return;
  if(m.transparent&&m.opacity<0.95) return;
@@ -470,14 +471,19 @@ function patchAnimeMaterial(m,character=false){
  const oldCompile=m.onBeforeCompile, oldKey=m.customProgramCacheKey();
  m.onBeforeCompile=function(shader,renderer){
   oldCompile.call(this,shader,renderer);
+  if(character) shader.uniforms.uCharFill=charFillUniform;
   const animeChunk=chunk.replace(target,`
    float animeBand=0.30+0.34*smoothstep(0.16,0.30,dotNL)+0.36*smoothstep(0.55,0.72,dotNL); // 原神柔和色阶:暗部抬亮不死黑
    animeBand*=smoothstep(0.0,0.10,dotNL);
    float animeNL=mix(dotNL,animeBand,${character?'0.94':'0.80'});
    vec3 irradiance=animeNL*directLight.color;`);
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',animeChunk);
+  if(character) shader.fragmentShader='uniform float uCharFill;\n'+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-   ${character?`float animeNV=max(dot(normalize(normal),normalize(vViewPosition)),0.0);
+   ${character?`float animeFace=max(dot(normalize(normal),normalize(vViewPosition)),0.0);
+   outgoingLight*=1.0+uCharFill*(0.35+0.65*animeFace); // 正面补光(原贴身PointLight效果),只算人物材质
+   outgoingLight+=vec3(1.0,0.89,0.92)*uCharFill*0.05*animeFace;
+   float animeNV=animeFace;
    float animeRim=1.0-smoothstep(0.12,0.38,animeNV);
    float animeEdge=1.0-smoothstep(0.035,0.14,animeNV);
    outgoingLight+=vec3(0.16,0.12,0.20)*animeRim*(1.0-animeEdge); // 轮廓光更明显
@@ -487,7 +493,7 @@ function patchAnimeMaterial(m,character=false){
    outgoingLight+=vec3(0.030,0.042,0.062)*max(0.0,1.0-animeLum*1.6); // 暗部补天光蓝,清透不闷
    #include <opaque_fragment>`);
  };
- m.customProgramCacheKey=()=>oldKey+(character?'|anime-char-v2':'|anime-env-v2');
+ m.customProgramCacheKey=()=>oldKey+(character?'|anime-char-v3':'|anime-env-v2');
  m.needsUpdate=true;
 }
 function applyAnimeWorld(root){
@@ -836,17 +842,17 @@ const TREE_SPOTS={ '-1':[-33,-21,-9,3,15,27], '1':[-33,-21,-9,3,15,27] }; // 真
 // 夜晚路灯真光源（沿街 4 盏点光源，够照亮路面又不拖性能）
 for (const [lx,ly,lz] of [[-6.5,4.42,-30],[6.5,4.42,-12],[-6.5,4.42,6],[6.5,4.42,30],[-6.8,3.1,47.2],[6.8,3.1,60.8]]){
 const pl=new THREE.PointLight(0xffb36b,0,18,1.6); pl.position.set(lx,ly,lz); // 对准真路灯灯头/广场庭院灯
-lampLights.push(pl); // GPT性能:真光源只留最近3盏灯池,昼夜强度仍写lampLights
+pl.userData.mul=1; lampLights.push(pl); // GPT性能:真光源只留最近3盏灯池,昼夜强度仍写lampLights
 }
 const lampPool=Array.from({length:3},()=>{const p=new THREE.PointLight(0xffbf83,0,16,1.8);scene.add(p);return p;});
-const lampRank=lampLights.slice();
+const lampRank=lampLights; // 同引用:售货机候选后加入也参与排名
 function updateLampPool(){ const p=camera.position;
  const d2=l=>{const x=l.position.x-p.x,z=l.position.z-p.z;return x*x+z*z;};
  lampRank.sort((a,b)=>d2(a)-d2(b));
  for(let i=0;i<lampPool.length;i++){ const src=lampRank[i],dst=lampPool[i];
   if(!src){dst.intensity=0;continue;}
   const d=Math.sqrt(d2(src)), fade=1-THREE.MathUtils.smoothstep(d,18,30);
-  dst.position.copy(src.position); dst.intensity=src.intensity*fade; } }
+  dst.position.copy(src.position); dst.intensity=src.intensity*fade; dst.color.copy(src.color); dst.distance=src.distance; dst.decay=src.decay; } }
 // 雨雪粒子（Points 循环下落，范围覆盖整条街道）
 function makePrecip(count,size,color,opacity){
 const pos=new Float32Array(count*3);
@@ -946,7 +952,7 @@ const charObjs = {}; // 提前声明：applyEnv 首次调用时就要遍历（�
 // 模型提亮：立绘是无光照材质（MeshBasicMaterial）永远全亮，模型是标准材质，
 // 黄昏太阳在背后时正面只吃半球光，看着比立绘暗一截。修法三件套：
 // ① emissiveMap=贴图本身轻微自发光（像立绘一样保底亮度）② color 乘 >1 提亮
-// ③ 每人一盏跟随补光打正面（位置在 tick 里按朝向更新）。按时段分档，夜晚不过曝。
+// ③ 人物shader正面补光(uCharFill,GPT优化1迁入,不占PointLight)。按时段分档，夜晚不过曝。
 const MODEL_BRIGHT = {
 colorMul:1.08, roughnessMax:0.96,
 emissive:{ dusk:0.32, day:0.20, night:0.32 },
@@ -954,13 +960,12 @@ fill:{ dusk:4.0, day:1.8, night:3.6 }, // 补光强度（距离 7、衰减 2，�
 fillColor:0xffe4ec,
 };
 const modelMats=[];   // 已加载模型的材质（applyEnv 统一调 emissiveIntensity）
-const modelFills=[];  // {light,o} 每人补光
 function applyModelBright(a,b,k){
 const lerp=(x,y)=>x+(y-x)*k;
 const em=a?lerp(MODEL_BRIGHT.emissive[a],MODEL_BRIGHT.emissive[b]):MODEL_BRIGHT.emissive[prefs.timeOfDay]??0.42;
 const fl=a?lerp(MODEL_BRIGHT.fill[a],MODEL_BRIGHT.fill[b]):MODEL_BRIGHT.fill[prefs.timeOfDay]??5.5;
 for (const m of modelMats) m.emissiveIntensity=em;
-for (const f of modelFills) f.light.intensity=fl;
+charFillUniform.value=fl*0.055; // shader补光强度(原贴身点光源4.0/1.8/3.6映射)
 }
 const ENV_PRESETS={
 dusk:{ top:[0.24,0.26,0.58], mid:[0.72,0.44,0.66], low:[1.05,0.66,0.42],
@@ -1063,12 +1068,11 @@ lampShadeUniform.value=lampAmt; // 灯罩贴图自发光随昼夜
 for (const g of lampGlows){ g.material.opacity=lampAmt*(g.userData.opacityMul||0.4);
 const sc=(0.55+lampAmt*0.55)*(g.userData.baseScale||1); g.scale.set(sc,sc,1); } // 光晕小淡(旧夜晚2.3-3.2m大光球诡异)
 for (const g of edgeGlows){ g.material.opacity=lampAmt*0.85; const sc=0.55+lampAmt*0.55; g.scale.set(sc,sc,1); }
-for (const pl of lampLights) pl.intensity=lampAmt*26;
+for (const pl of lampLights) pl.intensity=lampAmt*26*(pl.userData.mul||1);
 if (window.__edgeDomeMat) window.__edgeDomeMat.emissiveIntensity=lampAmt*1.1;
 if (window.__mistMat){ window.__mistMat.color.copy(scene.fog.color);
 window.__mistMat.opacity=0.16+0.16*Math.max(lampAmt,1-nightK)* (wet?1.25:1); }
-if (window.__vendingGlow){ window.__vendingGlow.material.opacity=lampAmt*0.5;
-window.__vendingLight.intensity=lampAmt*9; }
+if (window.__vendingGlow) window.__vendingGlow.material.opacity=lampAmt*0.5; // 售货机光并入灯池候选,不再单独占PointLight
 rainPts.visible=prefs.weather==='rain';
 snowPts.visible=prefs.weather==='snow';
 if (!opts||opts.ambient!==false){ try{ syncAmbientVol(); }catch(e){} } // 逐帧推进时不刷环境音(段切换时刷)
@@ -1262,6 +1266,31 @@ let feedState=null; // {id,t0}
 /* ================= 3D 模型角色（有 model 的角色用真模型，立绘作加载前/失败兜底） ================= */
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+// GPT优化2:蒙皮网格恢复视锥剔除(背后的人/动物不提交绘制+蒙皮),包围球保守放大防头发裙摆边缘消失
+function enableSkinnedCulling(root){
+ root.traverse(n=>{ if(!n.isSkinnedMesh) return;
+  try{ n.computeBoundingSphere();
+   if(n.boundingSphere&&isFinite(n.boundingSphere.radius)&&n.boundingSphere.radius>0){
+    n.boundingSphere.radius=n.boundingSphere.radius*1.45+(n.boundingSphere.radius>10?40:0.4);
+    n.frustumCulled=true; return; }
+  }catch(e){}
+  n.frustumCulled=false; });
+}
+// GPT优化5:模型分批加载队列(并发4,人物/建筑先行代码序即优先),首屏不被162请求挤爆,后台陆续到位
+const _loadQ=[]; let _loadActive=0;
+window.__loadQueue={queued:0,active:0,done:0};
+const _rawGltfLoad=gltfLoader.load.bind(gltfLoader);
+gltfLoader.load=function(url,onLoad,onProgress,onError){
+ _loadQ.push([url,onLoad,onProgress,onError]);
+ window.__loadQueue.queued=_loadQ.length;
+ const pump=()=>{ while(_loadActive<4&&_loadQ.length){ const [u,ok,prog,err]=_loadQ.shift(); _loadActive++;
+   window.__loadQueue.queued=_loadQ.length; window.__loadQueue.active=_loadActive;
+   _rawGltfLoad(u,g=>{ _loadActive--; window.__loadQueue.active=_loadActive; window.__loadQueue.done++;
+     try{ ok&&ok(g); }finally{ pump(); } },
+    prog,e=>{ _loadActive--; window.__loadQueue.active=_loadActive; window.__loadQueue.done++;
+     try{ err&&err(e); }finally{ pump(); } }); } };
+ pump();
+};
 // 动画微调（可爱小女生风）：速度参数（1=原速）
 // 待机放慢=轻微呼吸小幅晃；走路略快=小碎步轻快；跑步略快=活泼；说话手势略慢更自然
 const MODEL_ANIM_SPEED = { idle:0.8, talk:0.95, walk:1.2, run:1.15, jump:1 };
@@ -1361,7 +1390,6 @@ const o=charObjs[ch.id];
 if (!o.model) continue;
 const useModel = prefs.charMode!=='sprite';
 o.model.visible = useModel;
-if (o.fillLight) o.fillLight.visible = useModel;
 // 模型模式藏立绘面片（保留作点击判定）；立绘模式恢复
 o.mat.opacity = useModel?0:1; o.mat.depthWrite = !useModel; o.mat.needsUpdate=true;
 if (!useModel && o.bubble) o.bubble.classList.remove('on');
@@ -1447,11 +1475,8 @@ if (n.name.endsWith('Spine2')) o.spine=n;
 else if (!o.spine && (n.name.endsWith('Spine1')||n.name.endsWith('Spine'))) o.spine=n;
 });
 o.group.add(model);
-o.model=model;
-// 专属补光：贴身正面打光（位置在 tick 里跟随朝向），不投阴影省性能
-o.fillLight=new THREE.PointLight(MODEL_BRIGHT.fillColor,0,7,2);
-scene.add(o.fillLight); modelFills.push({light:o.fillLight,o});
-applyModelBright();
+o.model=model; enableSkinnedCulling(model);
+applyModelBright(); // 补光在人物shader里(uCharFill),无每人PointLight
 o.mixer=new THREE.AnimationMixer(model);
 o.actions={};
 const pick=(...names)=>{ for (const n of names){ const c=gltf.animations.find(a=>a.name===n); if(c) return c; } return null; };
@@ -1492,6 +1517,9 @@ return found?{minX,maxX,minZ,maxZ}:null;
 }
 window.__colliders=COLLIDERS;
 const CULLABLES=[]; // {obj,x,z,r} 距离裁剪:超距隐藏(不画不投阴影),tick里4Hz检查带迟滞
+// GPT优化4:静态物件冻结局部矩阵(建筑/道具/灯/树),每帧不再重算,画面零变化;父级动(摇树)时matrixWorld仍随父级更新
+function freezeStatic(root){ root.updateMatrixWorld(true);
+ root.traverse(n=>{ n.updateMatrix(); n.matrixAutoUpdate=false; }); }
 function registerCull(obj,x,z,r){ CULLABLES.push({obj,x,z,r}); }
 let _cullT=0;
 function updateCulling(dt){ _cullT-=dt; if(_cullT>0) return; _cullT=0.25;
@@ -1522,6 +1550,7 @@ m.position.set(x,yb??0.14,z);
 m.rotation.y=ry||0;
 scene.add(m); registerCull(m,x,z,46);
 if(!opts||opts.collide!==false) registerCollider(m,url); // 道具碰撞=模型占地包围盒
+freezeStatic(m); freezeStatic(blob);
 }
 window.__propsReady=(window.__propsReady||0)+1;
 },undefined,err=>console.warn('道具模型加载失败',url,err));
@@ -1542,6 +1571,7 @@ m.rotation.y=side<0?Math.PI/2:-Math.PI/2;
 m.position.set(side*(8.28+depth/2), 0.02, z);
 scene.add(m); registerCull(m,side*8.28,z,64); (window.__buildingObjs=window.__buildingObjs||[]).push(m);
 registerCollider(m,url); // 建筑碰撞=门面占地包围盒,不多挡人行道
+freezeStatic(m);
 }
 window.__buildingsReady=(window.__buildingsReady||0)+1;
 },undefined,err=>console.warn('建筑模型加载失败',url,err));
@@ -1564,7 +1594,7 @@ const inner=proto.clone(true);
 inner.position.set(-0.21,-box.min.y,-center.z); // 灯杆本体对齐灯位
 const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
 wrap.rotation.y=s<0?Math.PI:0;
-g.add(wrap); registerCull(wrap,g.position.x,g.position.z,52); registerCollider(g,'streetlamp'); // 灯杆底座包围盒
+g.add(wrap); registerCull(wrap,g.position.x,g.position.z,52); registerCollider(g,'streetlamp'); freezeStatic(wrap); // 灯杆底座包围盒
 }
 window.__streetLampsReady=true;
 },undefined,err=>console.warn('路灯模型加载失败',err));
@@ -1581,7 +1611,7 @@ const inner=proto.clone(true);
 inner.position.set(-center.x,-box.min.y,-center.z);
 const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
 wrap.rotation.y=-a;
-g.add(wrap); registerCollider(g,'gardenlamp');
+g.add(wrap); registerCollider(g,'gardenlamp'); freezeStatic(wrap);
 }
 window.__gardenLampsReady=true;
 },undefined,err=>console.warn('庭院灯模型加载失败',err));
@@ -1613,8 +1643,8 @@ loadProp('assets/models/vending.glb',1.85,[[7.85,-16,-Math.PI/2]]);
 // 售货机发光面：夜晚橱窗透光（光晕+点光源，applyEnv 按路灯量调）
 const vendingGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,color:0xbfe3ff,transparent:true,opacity:0,depthWrite:false}));
 vendingGlow.scale.set(2.2,2.6,1); vendingGlow.position.set(7.35,1.15,-16); scene.add(vendingGlow);
-const vendingLight=new THREE.PointLight(0xbfe3ff,0,7,1.6);
-vendingLight.position.set(7.1,1.2,-16); scene.add(vendingLight);
+const vendingLight=new THREE.PointLight(0xbfe3ff,0,7,1.6); // 只作灯池候选源,不进scene(GPT优化1:常驻真光源=路灯池3+枪口1)
+vendingLight.position.set(7.1,1.2,-16); vendingLight.userData.mul=9/26; lampLights.push(vendingLight);
 window.__vendingGlow=vendingGlow; window.__vendingLight=vendingLight;
 // 樱花树改程序化(原Drive模型树干发黑、花团尖刺太丑):弯曲分枝+粉色花球簇,提亮粉+微自发光
 // makeSakura(h):总高约h,花球用InstancedMesh三色分档,枝干圆柱拼,投阴影
@@ -1698,7 +1728,7 @@ const inner=proto.clone(true);
 inner.position.set(-center.x,-box.min.y,-center.z);
 const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc);
 wrap.rotation.y=(i%2?0.6:-0.6)+(i%3)*0.15;
-g.add(wrap); registerCull(wrap,g.position.x,g.position.z,48); registerCollider(wrap,'street-tree'); // 只登记树模型,接触影不算碰撞 // 树干占地(2m以下),树冠不挡
+g.add(wrap); registerCull(wrap,g.position.x,g.position.z,48); registerCollider(wrap,'street-tree'); freezeStatic(wrap); // 只登记树模型,接触影不算碰撞
 });
 window.__streetTreesReady=true;
 },undefined,err=>{ console.warn('街边小树模型加载失败,回退程序化绿树',err);
@@ -1914,7 +1944,7 @@ const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vect
 const sc=10.4/Math.max(size.y,0.001);
 m.scale.setScalar(sc);
 m.position.set(-center.x*sc,-box.min.y*sc-0.12,-center.z*sc); // 根部埋进花坛土里
-big.add(m); window.__plazaSakuraReady=true;
+big.add(m); freezeStatic(m); window.__plazaSakuraReady=true;
 },undefined,err=>{ console.warn('广场樱花模型加载失败,回退程序化',err);
 big.add(makeSakura(9.4)); window.__plazaSakuraReady=true; });
 // 花坛围边:石圈+土+小花
@@ -2097,7 +2127,7 @@ const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vect
 const sc=4.6/Math.max(size.y,0.001);
 m.scale.setScalar(sc);
 m.position.set(6.75-center.x*sc,0.15-box.min.y*sc,-49.65-center.z*sc); // 中心x=6.75:伸缩门西端x≈4.2对齐右门柱4.6;北面z≈-48.05在街排南端以南,不穿东侧便利店
-scene.add(m); registerCollider(m,'guardhouse'); window.__guardhouseReady=true; window.__guardhousePos=[6.75,-49.65];
+scene.add(m); registerCollider(m,'guardhouse'); freezeStatic(m); window.__guardhouseReady=true; window.__guardhousePos=[6.75,-49.65];
 },undefined,err=>console.warn('门卫室模型加载失败',err));
 // 绿篱花坛:两侧封口,中间留光幕门洞
 const hedgeMat=new THREE.MeshStandardMaterial({color:0x4e7a45,roughness:1,flatShading:true});
@@ -2129,7 +2159,7 @@ const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vect
 const sc=4.4/Math.max(size.y,0.001);
 const inner=proto.clone(true); inner.position.set(-center.x,-box.min.y,-center.z);
 const wrap=new THREE.Group(); wrap.add(inner); wrap.scale.setScalar(sc); wrap.rotation.y=0.4;
-gt.add(wrap); registerCollider(gt,'street-tree-guard');
+gt.add(wrap); registerCollider(gt,'street-tree-guard'); freezeStatic(wrap);
 window.__guardTreeReady=true;
 },undefined,err=>{ console.warn('守门小树模型加载失败,回退程序化',err); gt.add(makeSakura(3.6,true)); });
 }
@@ -2478,7 +2508,7 @@ function makeCat(id,name,pos,modelUrl,affKey,yawOff,lift,liftByClip,opts={}){
     c.baseY=-box.min.y*sc+0.015;
     m.position.y=c.baseY+c.lift; // 抬到脚掌贴地,别陷进地面
     m.rotation.y=c.yaw+c.yawOff;
-    c.group.add(m); c.model=m;
+    c.group.add(m); c.model=m; enableSkinnedCulling(m);
     c.neckBones=['neck1','neck2','head'].map(n=>m.getObjectByName(n)).filter(Boolean);
     c.mixer=new THREE.AnimationMixer(m);
     for (const clip of gltf.animations) c.actions[clip.name]=c.mixer.clipAction(clip);
@@ -2500,6 +2530,7 @@ const shiba=makeCat('shiba','柴犬',[5.9,-20],'assets/models/shiba.glb','xyl3d_
   {emoji:'🐶',sound:'dog',height:0.5,speedMul:1.5,color:'#e8a04c',downLift:0.48});
 const cats=[cat,doupi,shiba];
 let catAff=cat.aff; // 兼容旧引用,真值在 cat.aff
+const _catQ1=new THREE.Quaternion(),_catQ2=new THREE.Quaternion(),_catQ3=new THREE.Quaternion(),_catUp=new THREE.Vector3(0,1,0); // GPT优化4零分配
 function canInteractCat(c){ return !!(c&&c.ready&&c.group.visible&&!c.down&&!c.crash&&c.state!=='feed'&&c.state!=='pet'&&!mobActive); }
 function nearestCat(maxDist){
   let best=null,bd=maxDist;
@@ -2591,9 +2622,9 @@ if (c.neckBones.length&&Math.abs(c.headFixCur)>0.001){
 const part=c.headFixCur/c.neckBones.length;
 for (const bone of c.neckBones){
 c.model.updateMatrixWorld(true);
-const parentQ=new THREE.Quaternion(); bone.parent.getWorldQuaternion(parentQ);
-const worldQ=new THREE.Quaternion(); bone.getWorldQuaternion(worldQ);
-const rotQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),part);
+const parentQ=_catQ1; bone.parent.getWorldQuaternion(parentQ);
+const worldQ=_catQ2; bone.getWorldQuaternion(worldQ);
+const rotQ=_catQ3.setFromAxisAngle(_catUp,part);
 bone.quaternion.copy(parentQ.invert().multiply(rotQ.multiply(worldQ)));
 }
 }
@@ -2694,7 +2725,7 @@ function splitPigeon(src){
     for (const a of attrs) geo.setAttribute(a,new THREE.BufferAttribute(new Float32Array(byAttr[a]),g.attributes[a].itemSize));
     const pivotX=part==='left'?-0.2:part==='right'?0.2:0;
     if (pivotX) geo.translate(-pivotX,0,0);
-    const mesh=new THREE.Mesh(geo,src.material); mesh.castShadow=true; mesh.frustumCulled=false;
+    const mesh=new THREE.Mesh(geo,src.material); mesh.castShadow=true; geo.computeBoundingSphere(); if(geo.boundingSphere) geo.boundingSphere.radius*=1.8; mesh.frustumCulled=true;
     const grp=new THREE.Group(); grp.position.x=pivotX; grp.add(mesh); out[part]=grp;
   }
   return out;
@@ -3019,6 +3050,7 @@ if (e.code==='Escape' && talkingTo) closeDialog();
 addEventListener('keyup',e=>keys[e.code]=false);
 
 let dragging=false, dragId=null, dragMoved=0, lastX=0, lastY=0, downAt=0;
+let pendingYaw=0,pendingPitch=0; // GPT优化6:触控位移先累积,tick帧内统一消费,转角与帧率/事件率解耦
 renderer.domElement.addEventListener('pointerdown',e=>{
 if (dragging) return; // 已有手指在拖视角，其他手指（摇杆等）不许抢
 dragging=true; dragId=e.pointerId; dragMoved=0; lastX=e.clientX; lastY=e.clientY; downAt=performance.now();
@@ -3027,8 +3059,8 @@ addEventListener('pointermove',e=>{
 if(!dragging || e.pointerId!==dragId ||!started || pointerLocked()) return;
 const dx=e.clientX-lastX, dy=e.clientY-lastY;
 dragMoved+=Math.abs(dx)+Math.abs(dy);
-player.yaw -= dx*0.0042*prefs.sens;
-player.pitch = THREE.MathUtils.clamp(player.pitch - dy*0.0035*prefs.sens, -0.9, 0.9);
+pendingYaw -= dx*0.0042*prefs.sens;
+pendingPitch -= dy*0.0035*prefs.sens;
 lastX=e.clientX; lastY=e.clientY;
 });
 function endDrag(e){
@@ -3039,7 +3071,8 @@ dragging=false; dragId=null;
 }
 addEventListener('pointerup',endDrag);
 addEventListener('pointercancel',endDrag);
-addEventListener('blur',()=>{ dragging=false; dragId=null; for(const k in keys) keys[k]=false; });
+addEventListener('blur',()=>{ dragging=false; dragId=null; pendingYaw=pendingPitch=0; for(const k in keys) keys[k]=false; });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){ dragging=false; dragId=null; pendingYaw=pendingPitch=0; for(const k in keys) keys[k]=false; } });
 /* 指针锁定（桌面端）：点击画面锁定鼠标隐藏光标，移动转视角，Esc 释放 */
 const isCoarsePointer=matchMedia('(pointer:coarse)').matches;
 const gunCrosshair=document.createElement('div');
@@ -3080,8 +3113,8 @@ if (r && r.catch) r.catch(()=>{ try{renderer.domElement.requestPointerLock();}ca
 function unlockPointer(){ if (pointerLocked()) document.exitPointerLock(); }
 addEventListener('mousemove',e=>{
 if (!pointerLocked() || !started || talkingTo) return;
-player.yaw -= e.movementX*0.0021*prefs.sens;
-player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY*0.0018*prefs.sens, -0.9, 0.9);
+pendingYaw -= e.movementX*0.0021*prefs.sens;
+pendingPitch -= e.movementY*0.0018*prefs.sens;
 });
 let altHeld=false;
 addEventListener('keydown',e=>{
@@ -3106,17 +3139,23 @@ const joyVec={x:0,y:0};
 {
 const joy=document.getElementById('joy'), knob=document.getElementById('joyKnob');
 let jid=null;
-joy.addEventListener('pointerdown',e=>{ jid=e.pointerId; try{joy.setPointerCapture(jid)}catch(e){} move(e);});
+joy.addEventListener('pointerdown',e=>{ if(jid!==null) return; jid=e.pointerId; try{joy.setPointerCapture(jid)}catch(e){} move(e);});
 joy.addEventListener('pointermove',e=>{ if(e.pointerId===jid) move(e);});
 const end=e=>{ if(e.pointerId===jid){ jid=null; joyVec.x=joyVec.y=0;
 knob.style.transform='translate(-50%,-50%)';}};
 joy.addEventListener('pointerup',end); joy.addEventListener('pointercancel',end);
+joy.addEventListener('lostpointercapture',end);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden&&jid!==null){ jid=null; joyVec.x=joyVec.y=0; knob.style.transform='translate(-50%,-50%)'; } });
 function move(e){
 const r=joy.getBoundingClientRect();
 let dx=(e.clientX-(r.left+r.width/2))/(r.width/2);
 let dy=(e.clientY-(r.top+r.height/2))/(r.height/2);
 const len=Math.hypot(dx,dy); if(len>1){dx/=len;dy/=len;}
-joyVec.x=dx; joyVec.y=dy;
+// GPT优化6:12%死区+非线性曲线,轻推慢走贴近人物好停,推满仍全速;旋钮视觉跟手指原位
+const dz=0.12, cl=Math.min(1,len);
+if(cl<=dz){ joyVec.x=joyVec.y=0; }
+else{ const mag=Math.pow((cl-dz)/(1-dz),1.45), inv=mag/Math.max(cl,0.001);
+ joyVec.x=dx*inv; joyVec.y=dy*inv; }
 knob.style.transform=`translate(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px))`;
 }
 }
@@ -4916,7 +4955,7 @@ dynDpr=dynDprCap; renderer.setPixelRatio(dynDpr);
 sunLight.castShadow = q!=='low';
 const sm=q==='high'&&!IS_TOUCH?1536:1024;
 if (sunLight.shadow.mapSize.x!==sm){ sunLight.shadow.mapSize.set(sm,sm);
-if (sunLight.shadow.map){ sunLight.shadow.map.dispose(); sunLight.shadow.map=null; } }
+if (sunLight.shadow.map){ sunLight.shadow.map.dispose(); sunLight.shadow.map=null; } renderer.shadowMap.needsUpdate=true; }
 }
 applyQuality();
 document.getElementById('cfgSens').addEventListener('input',e=>{
@@ -5124,7 +5163,10 @@ return 'idle';
 /* ================= 主循环 ================= */
 const clock=new THREE.Clock();
 const _qw=new THREE.Quaternion(),_qr=new THREE.Quaternion(),_axis=new THREE.Vector3(); // 骨骼偏移复用临时量,零分配
+const _upV=new THREE.Vector3(0,1,0),_fwdV=new THREE.Vector3(),_latV=new THREE.Vector3(),_mouthV=new THREE.Vector3(),_handV=new THREE.Vector3(); // GPT优化4:每帧向量复用
 let _envT=0,_frameN=0,_dynAcc=0,_dynN=0;
+let _shadowLastT=-9,_shadowLastOff=[0,0,0]; window.__shadowUpdates=0;
+const _sunDir=new THREE.Vector3(),_sunU=new THREE.Vector3(),_sunV=new THREE.Vector3(),_shadowCenter=new THREE.Vector3();
 const projV=new THREE.Vector3();
 function tick(){
 requestAnimationFrame(tick);
@@ -5142,7 +5184,9 @@ try{ syncAmbientVol(); }catch(e){} }
 if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
-} else updatePlayer(dt);
+} else { if(pendingYaw||pendingPitch){ player.yaw+=pendingYaw;
+ player.pitch=THREE.MathUtils.clamp(player.pitch+pendingPitch,-0.9,0.9); pendingYaw=pendingPitch=0; }
+ updatePlayer(dt); }
 if(_frameN%2===0){ updatePrecip(dt*2,t); updateParticles(dt*2,t); } // 粒子隔帧刷新累计dt updateCat(deathSeqT>=0?0:dt); updatePigeons(deathSeqT>=0?0:dt,t); // 死亡演出:动物停住不动
 updateBike(); if(_frameN%2===0) updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
 if(started&&guilt>0&&!mobActive){ guilt=Math.max(0,guilt-dt/18);
@@ -5158,15 +5202,36 @@ else if(Math.floor(mobT*2)!==Math.floor((mobT-dt)*2)) renderAff();
 if(guilt<=0) deathReset(); }}
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 updateLampPool(); updateCulling(dt);
-// 阴影隔帧:手机每3帧/电脑每2帧更新一次(影子滞后一两帧看不出,阴影渲染省一半以上)
-_frameN=(_frameN||0)+1; if(_frameN%(IS_TOUCH?4:3)===0) renderer.shadowMap.needsUpdate=true; // 原模型不减面:阴影刷新降频
+_frameN=(_frameN||0)+1;
+// GPT优化3:阴影按运动刷新(近处有人动/玩家动15Hz,静止4Hz),替固定隔帧的跳步;太阳方向大变强制刷
+{
+ let shadowMoving=(typeof actualSpeed!=='undefined'&&actualSpeed>0.05)||mobActive||deathSeqT>=0;
+ if(!shadowMoving) for(const ch of CHARACTERS){ const o=charObjs[ch.id];
+  if(o&&(o.crash||o.down||(o.roam&&o.roam.state==='walk'))&&Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1])<22){ shadowMoving=true; break; } }
+ const offMoved=Math.hypot(sunOffset[0]-_shadowLastOff[0],sunOffset[1]-_shadowLastOff[1],sunOffset[2]-_shadowLastOff[2]);
+ if(t-_shadowLastT>=(shadowMoving?0.067:0.25)||offMoved>0.6){
+  renderer.shadowMap.needsUpdate=true; _shadowLastT=t; _shadowLastOff=[sunOffset[0],sunOffset[1],sunOffset[2]];
+  window.__shadowUpdates++; }
+}
 // 动态分辨率:统计帧耗时,持续慢降DPR保流畅,持续快升回
 _dynAcc=(_dynAcc||0)+dt; _dynN=(_dynN||0)+1;
 if(_dynN>=30){ const avg=_dynAcc/_dynN; _dynAcc=0; _dynN=0;
  if(avg>0.030&&dynDpr>dynDprFloor){ dynDpr=Math.max(dynDprFloor,+(dynDpr-0.05).toFixed(2)); renderer.setPixelRatio(dynDpr); }
  else if(avg<0.020&&dynDpr<dynDprCap){ dynDpr=Math.min(dynDprCap,+(dynDpr+0.1).toFixed(2)); renderer.setPixelRatio(dynDpr); } }
-sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
-sunLight.target.position.set(player.pos.x,0,player.pos.z);
+// GPT优化3:阴影相机texel snapping,覆盖中心对齐阴影贴图像素格,静态建筑影子边缘不闪
+_sunDir.set(sunOffset[0],sunOffset[1],sunOffset[2]).normalize();
+_sunU.crossVectors(_sunDir,_upV); if(_sunU.lengthSq()<0.001)_sunU.set(1,0,0); _sunU.normalize();
+_sunV.crossVectors(_sunDir,_sunU).normalize();
+_shadowCenter.set(player.pos.x,0,player.pos.z);
+{
+ const cam=sunLight.shadow.camera, ms=sunLight.shadow.mapSize.x;
+ const tx=(cam.right-cam.left)/ms, ty=(cam.top-cam.bottom)/ms;
+ const du=Math.round(_shadowCenter.dot(_sunU)/tx)*tx-_shadowCenter.dot(_sunU);
+ const dv=Math.round(_shadowCenter.dot(_sunV)/ty)*ty-_shadowCenter.dot(_sunV);
+ _shadowCenter.addScaledVector(_sunU,du).addScaledVector(_sunV,dv);
+}
+sunLight.position.set(_shadowCenter.x+sunOffset[0],sunOffset[1],_shadowCenter.z+sunOffset[2]);
+sunLight.target.position.copy(_shadowCenter);
 sunLight.target.updateMatrixWorld();
 for (const ch of CHARACTERS){
 const o=charObjs[ch.id];
@@ -5228,7 +5293,8 @@ if (o.model){
  o.model.rotation.y=o.baseYaw+microYaw;
  // mixer 更新前先还原骨骼到上一帧动画姿态：否则 mixer 会把叠加的偏移
  // 当成原始姿态保留，偏移被重复叠加一遍（脚外旋实测 16° 变 32°，脚尖外翻过头像反着）
- const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
+ if(!o.offsetBones) o.offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
+ const offsetBones=o.offsetBones;
  if (o.poseSaved) for (const [bone,q] of o.poseSaved) bone.quaternion.copy(q);
  if (o.mixer){ const _md=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
    const _step=(talkingTo===ch.id||_md<18)?1:_md<35?3:6; // 远处动画降频,累计dt补齐不慢动作
@@ -5248,15 +5314,15 @@ if (o.model){
  if (o.footL && o.footR){
    const targetDeg=window.__footOutDeg??(FOOT_OUT_DEG[o.curAnim]??6);
    o.footDegCur=(o.footDegCur??targetDeg)+(targetDeg-(o.footDegCur??targetDeg))*Math.min(1,dt*6);
-   applyWorldRot(o.footL,new THREE.Vector3(0,1,0),o.footDegCur);
-   applyWorldRot(o.footR,new THREE.Vector3(0,1,0),-o.footDegCur);
+   applyWorldRot(o.footL,_upV,o.footDegCur);
+   applyWorldRot(o.footR,_upV,-o.footDegCur);
  }
  // 待机/说话内八站姿：大腿内旋+内收（膝盖微内扣靠拢）、小腿内旋，脚尖由 FOOT_OUT_DEG 负值微内八
  const legInTgt=LEG_IN[o.curAnim]??0;
  o.legInCur=(o.legInCur??legInTgt)+(legInTgt-(o.legInCur??legInTgt))*Math.min(1,dt*5);
  if (o.legInCur>0.01 && o.upLegL && o.upLegR){
-   const k=o.legInCur, upY=new THREE.Vector3(0,1,0);
-   const fwd0=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const k=o.legInCur, upY=_upV;
+   const fwd0=_fwdV.set(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
    // 内旋方向与脚外旋相反：左腿负、右腿正
    applyWorldRot(o.upLegL,upY,-LEG_IN_DEG.thighY*k);
    applyWorldRot(o.upLegR,upY, LEG_IN_DEG.thighY*k);
@@ -5279,8 +5345,8 @@ if (o.model){
    // 走/跑跟步频相位；待机/说话用慢呼吸相位小晃
    const phase=(o.curAnim==='walk'||o.curAnim==='run')&&act&&act.getClip().duration>0
      ? (act.time/act.getClip().duration)*Math.PI*2 : t*1.6;
-   const fwd=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
-   const lat=new THREE.Vector3(fwd.z,0,-fwd.x); // 角色左侧方向
+   const fwd=_fwdV.set(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const lat=_latV.set(fwd.z,0,-fwd.x); // 角色左侧方向
    const swayL=Math.sin(phase)*cfg.sway, swayR=Math.sin(phase+Math.PI)*cfg.sway;
    const k=o.armAmt;
    // 上臂绕朝向轴外展（左臂正、右臂负，与脚外旋同理）
@@ -5305,9 +5371,9 @@ if (o.model){
    if (!o.emoCur){ o.emoCur={}; for (const k of EMO_KEYS) o.emoCur[k]=0; }
    for (const k of EMO_KEYS) o.emoCur[k]+=(tgt[k]-o.emoCur[k])*Math.min(1,dt*6);
    const e=o.emoCur, k=o.emoAmt;
-   const fwdE=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
-   const latE=new THREE.Vector3(fwdE.z,0,-fwdE.x);
-   const upE=new THREE.Vector3(0,1,0);
+   const fwdE=_fwdV.set(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const latE=_latV.set(fwdE.z,0,-fwdE.x);
+   const upE=_upV;
    const shakeR=e.shake? Math.sin(t*27)*1.7*e.shake:0;   // 哭：肩抖
    const swayR=e.sway? Math.sin(t*1.9)*2.2*e.sway:0;      // 害羞：轻晃
    if (o.spine){ applyWorldRot(o.spine,latE,e.spineP*0.65*k);
@@ -5339,8 +5405,8 @@ if (o.model){
      Math.atan2(camera.position.y-headY,Math.max(0.4,Math.hypot(dx,dz)))),-16,22);
    o.lookYawCur=(o.lookYawCur??0)+(yawDeg-(o.lookYawCur??0))*Math.min(1,dt*5);
    o.lookPitchCur=(o.lookPitchCur??0)+(pitchDeg-(o.lookPitchCur??0))*Math.min(1,dt*5);
-   const fwdL=new THREE.Vector3(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
-   const latL=new THREE.Vector3(fwdL.z,0,-fwdL.x), upL=new THREE.Vector3(0,1,0);
+   const fwdL=_fwdV.set(Math.sin(o.model.rotation.y),0,Math.cos(o.model.rotation.y));
+   const latL=_latV.set(fwdL.z,0,-fwdL.x), upL=_upV;
    const k=o.lookAmt;
    if (o.neck){ applyWorldRot(o.neck,upL,o.lookYawCur*0.35*k);
      applyWorldRot(o.neck,latL,-o.lookPitchCur*0.3*k); }
@@ -5354,8 +5420,8 @@ if (o.model){
    else{
      sausage.visible=true;
      const yaw=o.model.rotation.y;
-     const mouth=new THREE.Vector3(ch.pos[0]+Math.sin(yaw)*0.17,0.14+ch.height*0.885,ch.pos[1]+Math.cos(yaw)*0.17);
-     const hand=camera.position.clone(); hand.y-=0.28;
+     const mouth=_mouthV.set(ch.pos[0]+Math.sin(yaw)*0.17,0.14+ch.height*0.885,ch.pos[1]+Math.cos(yaw)*0.17);
+     const hand=_handV.copy(camera.position); hand.y-=0.28;
      const k=ft<0.7? ft/0.7 : ft>2.7? Math.max(0,1-(ft-2.7)/0.7) : 1;
      const ease=k*k*(3-2*k);
      sausage.position.lerpVectors(hand,mouth,ease);
@@ -5365,9 +5431,6 @@ if (o.model){
      if (ft>=0.7&&ft<=2.7) o.model.position.y+=Math.abs(Math.sin(ft*9))*0.01;
    }
  }
- // 补光贴在模型正前方偏上，朝向哪边亮哪边（正面永远看得清）
- if (o.fillLight){ const fy=o.model.rotation.y;
-   o.fillLight.position.set(ch.pos[0]+Math.sin(fy)*1.6,0.14+ch.height+0.25,ch.pos[1]+Math.cos(fy)*1.6); }
  // 非平常表情时切待机作底子叠立绘情绪姿势（说话手势会把姿势搅乱）；平常表情照常说话手势
  if (!window.__forceAnim) playModelAnim(o,
    o.crash? 'idle' : talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
