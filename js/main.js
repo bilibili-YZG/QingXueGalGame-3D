@@ -441,7 +441,7 @@ let started = false, talkingTo = null, busy = false;
 /* ================= 场景 ================= */
 const IS_TOUCH = matchMedia('(pointer:coarse)').matches;
 const renderer = new THREE.WebGLRenderer({antialias:!IS_TOUCH,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.25:1.5)); // 动态分辨率上限,卡了自动降(见tick)
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH?1.5:1.75)); // 动态分辨率上限,最低1.0保清晰(见tick)
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -4890,10 +4890,11 @@ startGame(); startAmbient();
 };
 
 /* ---- 画质 / 面板 / 动作按钮 / 自动存档 ---- */
-let dynDprCap=1.5, dynDpr=1.5; // 动态分辨率:帧慢自动降像素保流畅,帧快慢慢升回上限
+let dynDprCap=1.5, dynDpr=1.5, dynDprFloor=1.0; // 动态分辨率:最低1.0保清晰(曾降0.6糊成像素游戏),性能靠阴影隔帧/降频/裁剪
 function applyQuality(){
 const q=prefs.quality;
-dynDprCap=q==='low'?0.85:q==='mid'?Math.min(devicePixelRatio,IS_TOUCH?1.0:1.25):Math.min(devicePixelRatio,IS_TOUCH?1.25:1.5);
+dynDprCap=q==='low'?1.0:q==='mid'?Math.min(devicePixelRatio,IS_TOUCH?1.15:1.25):Math.min(devicePixelRatio,IS_TOUCH?1.5:1.75);
+dynDprFloor=q==='low'?1.0:1.0;
 dynDpr=dynDprCap; renderer.setPixelRatio(dynDpr);
 sunLight.castShadow = q!=='low';
 const sm=q==='high'&&!IS_TOUCH?1536:1024;
@@ -5144,8 +5145,8 @@ _frameN=(_frameN||0)+1; if(_frameN%(IS_TOUCH?4:3)===0) renderer.shadowMap.needsU
 // 动态分辨率:统计帧耗时,持续慢降DPR保流畅,持续快升回
 _dynAcc=(_dynAcc||0)+dt; _dynN=(_dynN||0)+1;
 if(_dynN>=30){ const avg=_dynAcc/_dynN; _dynAcc=0; _dynN=0;
- if(avg>0.020&&dynDpr>0.6){ dynDpr=Math.max(0.6,+(dynDpr-0.15).toFixed(2)); renderer.setPixelRatio(dynDpr); }
- else if(avg<0.0135&&dynDpr<dynDprCap){ dynDpr=Math.min(dynDprCap,+(dynDpr+0.06).toFixed(2)); renderer.setPixelRatio(dynDpr); } }
+ if(avg>0.030&&dynDpr>dynDprFloor){ dynDpr=Math.max(dynDprFloor,+(dynDpr-0.05).toFixed(2)); renderer.setPixelRatio(dynDpr); }
+ else if(avg<0.020&&dynDpr<dynDprCap){ dynDpr=Math.min(dynDprCap,+(dynDpr+0.1).toFixed(2)); renderer.setPixelRatio(dynDpr); } }
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
 sunLight.target.updateMatrixWorld();
