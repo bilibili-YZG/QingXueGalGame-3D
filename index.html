@@ -116,7 +116,7 @@
   .emobubble.on{opacity:1;animation:emoPop .36s ease-out forwards}
   @keyframes emoPop{0%{transform:translate(-50%,-100%) translateY(5px) scale(.72)}58%{transform:translate(-50%,-100%) translateY(-2px) scale(1.09)}80%{transform:translate(-50%,-100%) scale(.98)}100%{transform:translate(-50%,-100%) scale(1)}}
   @media (max-width:640px){ #dlgAvatar{width:80px;height:104px} #dlgBox{gap:12px} .emobubble{font-size:25px} }
-  #dlgNext.on{animation:bob 1s ease-in-out infinite}
+  .speechbubble{position:fixed;transform:translate(-50%,-100%);pointer-events:none;z-index:7;max-width:240px;font-size:14px;line-height:1.45;opacity:0;transition:opacity .25s;color:#2c2145;font-weight:600;background:rgba(255,252,255,.94);border:1.5px solid rgba(200,170,255,.85);border-radius:14px;padding:7px 11px;box-shadow:0 4px 14px rgba(0,0,0,.35)} .speechbubble.on{opacity:1} #dlgNext.on{animation:bob 1s ease-in-out infinite}
   #dlgBar{display:flex;gap:8px;margin-top:8px}
   #dlgInput{flex:1;background:rgba(255,255,255,.1);border:1px solid rgba(200,170,255,.4);border-radius:9px;color:#fff;padding:9px 13px;font-size:14px;outline:none}
   #dlgInput:focus{border-color:#b78fff;background:rgba(255,255,255,.16)}
@@ -317,6 +317,7 @@
     <button class="dlgBtn" id="btnSend">发送</button>
     <button class="dlgBtn" id="btnFeed">🌭 喂香肠</button>
     <button class="dlgBtn" id="btnGift">🎁 送礼物</button>
+ <button class="dlgBtn" id="btnInvite">🚶 邀请同行</button>
     <button class="dlgBtn" id="btnLeave">离开</button>
   </div>
 </div>
@@ -423,7 +424,12 @@
       <option value="on">显示（头顶名字牌）</option>
       <option value="off">隐藏（不显示头顶名称）</option>
     </select>
-    <label>NPC 血条</label>
+    <label>NPC 互相对话（AI 生成）</label>
+<select id="cfgNpcChatOn">
+<option value="on">开启（她们会自己聊天，可加入群聊）</option>
+<option value="off">关闭（不主动互聊）</option>
+</select>
+<label>NPC 血条</label>
     <select id="cfgNpcHpOn">
       <option value="off">隐藏（默认）</option>
       <option value="on">显示（头顶名字牌下方）</option>
@@ -577,6 +583,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261214i"></script>
+<script type="module" src="js/main.js?v=20261214j"></script>
 </body>
 </html>

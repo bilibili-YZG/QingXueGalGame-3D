@@ -38,6 +38,128 @@ const histories = { znyx:[], cyjg:[], ljy:[], ctrx:[], zjm:[]}; // 每人对话�
 let guilt=0; try{ const g=JSON.parse(localStorage.getItem('xyl3d_guilt')||'null');
 if(g&&isFinite(g.v)) guilt=Math.max(0,Math.min(100,g.v-Math.floor((Date.now()-(g.t||Date.now()))/60000)));}catch(e){}
 let crashLog=(()=>{const v=lsJSON('xyl3d_crashlog',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r==='object'&&typeof r.name==='string').slice(-30):[];})();
+
+/* ===== 行为记忆+邀请同行+吃醋目击+NPC作息互聊(2026-12-14) =====
+行为记忆:玩家干过的事(送礼/喂食/撞人/举枪/摸猫/买东西/邀请/被目击吃醋…)
+全记进 behaviorLog 持久化,进对话提示词,她们记得并会提起;不预设台词,全AI生成。 */
+let behaviorLog=(()=>{const v=lsJSON('xyl3d_behav',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r.text==='string').slice(-60):[];})();
+let followId=null, followSince=0; // 邀请同行:跟随玩家的角色id
+let groupChat=null; // 玩家加入NPC群聊时的成员id数组
+let npcChat=null; // {a,b,until,cooldowns:{},busy,joined,speaker}
+const npcChatCooldowns={};
+function saveBehavior(){ if(resetting) return; lsSet('xyl3d_behav',JSON.stringify(behaviorLog.slice(-60)));}
+function zoneName(x,z){
+if(z>44) return '樱花广场';
+if(Math.abs(x)<3.6) return '学院路马路中间';
+const side=x<0?'西侧人行道':'东侧人行道';
+if(z<-28) return side+'(书店一带)';
+if(z<-8) return side+'(售货机一带)';
+if(z<10) return side+'(豆浆铺一带)';
+if(z<28) return side+'(奶茶店一带)';
+return side+'(广场入口一带)';
+}
+function playerDetailText(forId){
+const bits=[];
+try{
+bits.push('位置:'+zoneName(player.pos.x,player.pos.z));
+bits.push(riding?'正骑着自行车':sitting?'正坐着':crouchToggle?'正蹲着潜行':'站着');
+if(typeof actualSpeed!=='undefined'&&actualSpeed>0.4) bits.push('移动速度约'+actualSpeed.toFixed(1)+'m/s');
+const eq={hand:'空手',gun:'手里拿着手枪',sausage:'手里拿着香肠',drink:'手里拿着饮料',gift:'手里拿着礼物'}[typeof equipped!=='undefined'?equipped:'hand'];
+if(eq) bits.push(eq);
+bits.push('血量'+Math.round(playerHp)+'/100');
+if(typeof stamina!=='undefined') bits.push('体力'+Math.round(stamina)+'/100'+(exhausted?'(累瘫了在喘气)':''));
+bits.push('天气:'+({clear:'晴',rain:'下雨',snow:'下雪'}[prefs.weather]||'晴')+',时段:'+({day:'白天',dusk:'黄昏',night:'夜晚'}[prefs.timeOfDay]||'黄昏'));
+if(forId){ const ch=CHARACTERS.find(c=>c.id===forId);
+if(ch) bits.push('离你约'+Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]).toFixed(1)+'米');}
+if(followId){ const fc=CHARACTERS.find(c=>c.id===followId); if(fc) bits.push('正带着'+fc.name+'同行散步');}
+if(groupChat) bits.push('正在和'+groupChat.map(id=>CHARACTERS.find(c=>c.id===id)?.name).filter(Boolean).join('、')+'群聊');
+}catch(e){}
+return bits.join(';');
+}
+function recordBehavior(text,whoIds,kind){
+const rec={text,who:whoIds||[],kind:kind||'',when:typeof crashTimeLabel==='function'?crashTimeLabel():'',t:Date.now(),
+detail:typeof player!=='undefined'?playerDetailText(whoIds&&whoIds[0]):''};
+behaviorLog.push(rec); if(behaviorLog.length>60) behaviorLog=behaviorLog.slice(-60);
+saveBehavior(); return rec;
+}
+function behaviorMemoryText(id){
+const rel=behaviorLog.filter(r=>!r.who||!r.who.length||r.who.includes(id)).slice(-8);
+const all=behaviorLog.slice(-5);
+const seen=new Set(), lines=[];
+for(const r of [...rel,...all]){ if(seen.has(r.t+r.text)) continue; seen.add(r.t+r.text);
+lines.push('- '+(r.when?r.when+' ':'')+r.text+(r.detail?'（当时玩家:'+r.detail+'）':''));}
+return lines.length?('\n'+lines.slice(-10).join('\n')):'';
+}
+/* 吃醋目击:送礼/喂食/邀请别人时,附近看见的女生记仇吃醋 */
+function checkWitnesses(kind,targetId,detail){
+const target=CHARACTERS.find(c=>c.id===targetId); if(!target) return [];
+const seen=[];
+for(const ch of CHARACTERS){
+if(ch.id===targetId) continue;
+const o=(typeof charObjs!=='undefined')?charObjs[ch.id]:null;
+if(!o||o.down||o.crash) continue;
+const d=Math.hypot(ch.pos[0]-target.pos[0],ch.pos[1]-target.pos[1]);
+if(d>10) continue;
+seen.push(ch);
+const jealous=(kind==='gift'||kind==='invite'||kind==='feed')&&aff[ch.id]>=22;
+recordBehavior(ch.name+'在旁边亲眼看见玩家'+detail+(jealous?',心里吃醋了':''),[ch.id],'witness');
+if(histories[ch.id]) histories[ch.id].push({role:'user',content:'（你刚刚在旁边亲眼看见:玩家'+detail+'。'+(jealous?'你有点吃醋,下次和玩家说话时要自然地酸一句/提起这事,别装没看见。':'你记下了这件事。')+'）'});
+if(jealous){ addAff(ch.id,-1); setExpr(ch.id,'irr'); o.exprResetT=3;
+showSpeechBubble(ch.id,'💢 ……哼。',2600);
+toast('👀 '+ch.name+'在旁边看见了,有点吃醋…好感-1');
+} else if(d<6){ showSpeechBubble(ch.id,'👀',1800);}
+}
+return seen;
+}
+/* 头顶文字气泡(NPC互聊/远喊/吃醋),与情绪气泡分开 */
+function showSpeechBubble(id,text,ms){
+const o=(typeof charObjs!=='undefined')?charObjs[id]:null; if(!o) return;
+if(!o.speech){ o.speech=document.createElement('div'); o.speech.className='speechbubble';
+document.body.appendChild(o.speech);}
+o.speech.textContent=text; o.speech.classList.add('on');
+o.speechUntil=performance.now()+(ms||3200);
+}
+/* NPC作息:时段决定去哪干嘛,不再无目的乱晃 */
+const NPC_SCHEDULE={
+znyx:{day:{x:-6.2,z:-21,act:'在文具店门口看新到的键盘',face:-Math.PI/2},dusk:{x:6.2,z:-16,act:'在售货机前买饮料',face:Math.PI/2},night:{x:-6.2,z:-34,act:'在书店门口翻编程书',face:-Math.PI/2}},
+cyjg:{day:{x:6.2,z:0,act:'在自家豆浆铺门口帮忙',face:Math.PI/2},dusk:{x:6.2,z:2,act:'在豆浆铺收摊擦桌子',face:Math.PI/2},night:{x:-6.2,z:24,act:'在长椅边伸懒腰犯困',face:-Math.PI/2}},
+ljy:{day:{x:-6.2,z:17,act:'在奶茶店门口打听八卦',face:-Math.PI/2},dusk:{x:6.2,z:36,act:'在广场入口等同学',face:Math.PI/2},night:{x:-6.2,z:-30,act:'在书店门口看新漫画',face:-Math.PI/2}},
+ctrx:{day:{x:5.6,z:34,act:'在广场入口排练戏剧走位',face:0},dusk:{x:6.2,z:6,act:'在豆浆铺门口指挥排戏',face:Math.PI/2},night:{x:-6.2,z:-33,act:'在长椅边背台词',face:-Math.PI/2}},
+zjm:{day:{x:-5.2,z:38,act:'在樱花树下看晨光',face:0},dusk:{x:-6.2,z:30,act:'在街边看晚霞和樱花',face:-Math.PI/2},night:{x:6.2,z:-28,act:'在安静街角看月亮',face:Math.PI/2}},
+};
+function scheduleOf(id){ const t=prefs.timeOfDay||'dusk';
+return (NPC_SCHEDULE[id]&&(NPC_SCHEDULE[id][t]||NPC_SCHEDULE[id].dusk))||null;}
+function activityText(id){
+const o=(typeof charObjs!=='undefined')?charObjs[id]:null;
+if(followId===id) return '正陪玩家同行散步';
+if(npcChat&&(npcChat.a===id||npcChat.b===id)){
+const other=CHARACTERS.find(c=>c.id===(npcChat.a===id?npcChat.b:npcChat.a));
+return '正和'+(other?other.name:'同学')+'聊天';}
+if(o&&o.roam&&o.roam.activity) return o.roam.activity;
+const sc=scheduleOf(id); return sc?sc.act:'在街边溜达';
+}
+/* 行为标签执行:台词说要干嘛,身体就干嘛(走/停/看/挥手/鞠躬/指/跳) */
+function executeAction(id,action,targetId){
+const o=(typeof charObjs!=='undefined')?charObjs[id]:null;
+const ch=CHARACTERS.find(c=>c.id===id); if(!o||!ch||!action) return;
+const a=String(action).toLowerCase();
+o.actKind=a; o.actUntil=performance.now()+2600; o.actTarget=targetId||null;
+if(a==='wave'||a==='point'||a==='bow') { setExpr(id,a==='bow'?'shy':'hap'); o.exprResetT=2.4;}
+if(a==='walk'||a==='leave'||a==='go'){
+const sc=scheduleOf(id);
+if(o.roam){ o.roam.state='walk'; o.roam.walkT=0;
+o.roam.target=sc?[sc.x+(Math.random()-0.5)*1.2,sc.z+(Math.random()-0.5)*2]:[ch.pos[0],ch.pos[1]+(Math.random()<0.5?-6:6)];
+o.roam.activity=sc?('去'+sc.act.replace(/^在/,'')):'走开去忙自己的事';}
+if(npcChat&&(npcChat.a===id||npcChat.b===id)) endNpcChat(id+'走了');
+if(groupChat&&groupChat.includes(id)&&talkingTo!==id){
+groupChat=groupChat.filter(x=>x!==id);
+toast('🚶 '+ch.name+'先走了,群聊剩下'+groupChat.length+'人');
+if(groupChat.length<2) groupChat=null;
+}
+}
+if(a==='stay'||a==='stop'){ if(o.roam){ o.roam.state='pause'; o.roam.t=Math.max(o.roam.t||0,3); o.roam.target=null;}}
+}
+
 let mobActive=false, mobT=0, mobHitT=0, mobPunchT=0;
 let playerHp=100; // 玩家血量100,围殴挨打扣,脱离后慢慢回,归零死亡结算
 let deathSeqT=-1, deathCam=null, deathBeatStage=0; // 玩家死亡演出:冻结全场+镜头倒地+渐黑,再结算
@@ -64,7 +186,7 @@ const HEIGHT_DEFAULT_CM={m:170,f:155};
 function clampHeightCm(v,gender){ const n=Math.round(Number(v)); return Number.isFinite(n)?Math.min(220,Math.max(120,n)):HEIGHT_DEFAULT_CM[gender==='f'?'f':'m']; }
 profile.heightCm=clampHeightCm(profile.heightCm,profile.gender);
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, npcHpOn:false, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, npcHpOn:false, npcChatOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, lsObj('xyl3d_prefs'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, (prefs.voices&&typeof prefs.voices==='object')?prefs.voices:{});
@@ -2319,6 +2441,7 @@ const note=`（被撞记录：${rec.when}，玩家${actNote}，${name}好感${af
 if(kind==='fly'||kind==='startle'){ if(charId) damageChar(charId,5); else if(animal) damageAnimal(animal,5); } // 撞一下HP-5
 if(charId&&histories[charId]) histories[charId].push({role:'user',content:note});
 else for(const k in histories) histories[k].push({role:'user',content:note});
+recordBehavior(actLog,charId?[charId]:[],kind);
 saveGuilt(); saveState(); renderAff();
 if(guilt>=100&&!mobActive) startMob();
 }
@@ -2348,7 +2471,7 @@ toast('💀 你被围殴打倒了…');
 function doDeathReset(){
 deathSeqT=-1; deathCam=null;
 const fade=document.getElementById('deathFade'); if(fade) fade.style.opacity='0';
-mobActive=false; mobT=mobHitT=0; guilt=0; playerHp=100; renderPlayerHp(); crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
+mobActive=false; mobT=mobHitT=0; guilt=0; behaviorLog=[]; saveBehavior(); followId=null; npcChat=null; groupChat=null; playerHp=100; renderPlayerHp(); crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
 try{ localStorage.removeItem('xyl3d_gunTaken'); if(gunPickup) gunPickup.visible=true;
 for(const k in charObjs){ charObjs[k].hp=100; charObjs[k].down=false; charObjs[k].group.rotation.x=0; }
 for(const c of cats){ c.hp=50; c.down=false; if(c.group)c.group.rotation.z=0; }
@@ -3209,8 +3332,9 @@ if (!hit) return;
 const id = hit.object.userData.charId;
 const ch = CHARACTERS.find(c=>c.id===id);
 const d = Math.hypot(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]);
-if (d<=4.6){ if(talkingTo!==id) openDialog(id);}
-else toast(`走近一点再和${ch.name}说话吧`);
+if (d<=4.6){ if(talkingTo!==id){ if(npcChat&&(npcChat.a===id||npcChat.b===id)) openDialog(id,[npcChat.a,npcChat.b]); else openDialog(id);}}
+else if(d<=20) shoutName(id); // 离太远喊名字:气泡+语音回应,不进对话
+else toast(`走近一点再喊${ch.name}吧`);
 }
 let toastTimer=null;
 function toast(msg){
@@ -3293,6 +3417,8 @@ if (o&&o.bubble){ o.bubble.textContent=sc.level==='love'?'💖':(sc.level==='dis
 o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on');
 o.bubbleUntil=performance.now()+3200; o.bubbleExpr='hap'; }
 pushLog(profile.name,'（送给'+ch.name+g.item+'）');
+recordBehavior('玩家送给'+ch.name+g.item+'（'+sc.react+'）',[id],'gift');
+checkWitnesses('gift',id,'当面送给'+ch.name+g.item);
 histories[id].push({role:'user',content:`（玩家刚刚送了你${g.item}。${sc.react}。下次说话时自然地提一下这份礼物）`});
 sfxGift();
 toast(`🎁 送给${ch.name}${g.item}，${sc.react} 好感+${sc.aff}`);
@@ -3621,7 +3747,9 @@ const dBike=Math.hypot(player.pos.x-bike.pos[0],player.pos.z-bike.pos[1]);
 if (bike.ready&&dBike<2.4) cands.push({kind:'bike',d:dBike*0.7,label:'E 骑自行车🚲'});
 const near=nearestChar(3.4);
 if (near){ const ch=CHARACTERS.find(c=>c.id===near);
-cands.push({kind:'char',id:near,d:Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]),label:`E 和${ch.name}说话`}); }
+const inChat=npcChat&&(npcChat.a===near||npcChat.b===near);
+cands.push({kind:'char',id:near,d:Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]),
+label:inChat?`E 加入${CHARACTERS.find(c=>c.id===npcChat.a).name}和${CHARACTERS.find(c=>c.id===npcChat.b).name}的群聊💬`:`E 和${ch.name}说话`}); }
 for (const c of cats){ if(!canInteractCat(c)) continue;
   const dCat=Math.hypot(player.pos.x-c.pos[0],player.pos.z-c.pos[1]);
   if (dCat<2.4) cands.push({kind:'cat',cat:c,d:dCat*0.8,label:`E 摸${c.name} · F 喂香肠🌭`}); }
@@ -3671,6 +3799,7 @@ c=c||nearestCat(2.6); if(!canInteractCat(c)) return;
 c.state='pet'; c.t=2.6; catPlay(c,'cat_sajiao'); c.heartT=1.6;
 c.aff++; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
 playSfx(c.sound,0.9,1.12); setTimeout(()=>playSfx(c.sound,0.6,1.25),500); if(c.sound==='cat') sfxPurr();
+recordBehavior('玩家摸了摸'+c.name+'（'+c.emoji+'）',[],'pet');
 toast(`${c.emoji} 你摸了摸${c.name}，它蹭你的手心，好感 ${c.aff}`);
 }
 function feedCat(){
@@ -3682,22 +3811,23 @@ bagItems.sausage--; saveBagItems(); renderEquipBar();
 feedState={id:c.id,cat:c,t0:performance.now()}; c.state='feed'; c.t=3.2; catPlay(c,'cat_idle1'); c.heartT=1.6;
 c.aff+=2; if(c===cat)catAff=c.aff; localStorage.setItem(c.affKey,c.aff); renderAff();
 [700,1250,1800].forEach(ms=>setTimeout(()=>playSfx('chew',0.8,1.15+Math.random()*0.2),ms));
+recordBehavior('玩家喂'+c.name+'吃香肠',[],'feedcat');
 toast(`🌭 ${c.name}叼走香肠吃得香喷喷，好感 ${c.aff}`);
 }
 function doInteract(){
 const it=nearestInteract(); if(!it) return;
-if (it.kind==='char') openDialog(it.id);
+if (it.kind==='char'){ if(npcChat&&(npcChat.a===it.id||npcChat.b===it.id)) openDialog(it.id,[npcChat.a,npcChat.b]); else openDialog(it.id);}
 else if (it.kind==='gun') pickupGun();
 else if (it.kind==='cat') petCat(it.cat);
 else if (it.kind==='vending'){ sfxCoin(); playSfx('vending',1); canT=1.6; drinkCan.visible=true;
 drinkCan.position.set(7.0,0.85,-16); setTimeout(()=>playSfx('land',0.7,0.8),500);
 bagItems.drink++; saveBagItems(); renderEquipBar();
-toast('🥤 售货机哐当一声，饮料收进背包（共'+bagItems.drink+'罐），装备后按 F 喝'); }
+recordBehavior('玩家在售货机买了饮料',[],'vending'); toast('🥤 售货机哐当一声，饮料收进背包（共'+bagItems.drink+'罐），装备后按 F 喝'); }
 else if (it.kind==='sit'){ if (sitting){ sitting=null; sfxStand(); toast('你站了起来'); }
 else { sitting={x:it.x,z:it.z}; player.pos.x=it.x; player.pos.z=it.z;
-toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); sfxSit(); } }
+recordBehavior('玩家在'+(it.bench?'长椅':'豆浆铺凳子')+'上坐下歇着',[],'sit'); toast(it.bench?'🪑 你在长椅上坐下，看樱花慢慢落':'🪑 你在豆浆铺门口坐下，歇一会儿'); sfxSit(); } }
 else if (it.kind==='study'){ sfxPage(); setTimeout(sfxPage,420);
-toast('📚 学习角摆着漫画和习题集，你随手翻了几页'); }
+recordBehavior('玩家在学习角翻书',[],'study'); toast('📚 学习角摆着漫画和习题集，你随手翻了几页'); }
 else if (it.kind==='tree'){ it.g.userData.shake=1.2; sfxRustle(it.g.userData.kind==='sakura'?0.20:0.15);
 const a=sakuraPts.geometry.attributes.position; // 摇落一蓬:绿树落绿叶,广场大樱花落樱花
 const isSakura=it.g.userData.kind==='sakura';
@@ -3711,14 +3841,14 @@ window.__burstCrown=bc;
 for(let i=0;i<a.count;i++){ const ang=Math.random()*Math.PI*2, rr=Math.sqrt(Math.random())*bc.r;
 a.setXYZ(i,bc.x+Math.cos(ang)*rr,bc.top-Math.pow(rr/bc.r,2)*bc.drop+Math.random()*0.4,bc.z+Math.sin(ang)*rr); }
 a.needsUpdate=true; toast(isSakura?'🌸 哗啦啦，樱花落了你一头':'🌳 哗啦啦，绿叶落了你一头'); }
-else if (it.kind==='bike'){ riding=true; sitting=null; crouchToggle=false; sfxBikeOn(); ringBell();
+else if (it.kind==='bike'){ recordBehavior('玩家骑上了自行车',[],'bike'); riding=true; sitting=null; crouchToggle=false; sfxBikeOn(); ringBell();
 toast(IS_TOUCH?'🚲 骑上自行车！移动加速，点铃铛键按铃，点互动键下车':'🚲 骑上自行车！移动加速，B 按铃铛，E 下车'); }
 else if (it.kind==='bikeOff'){ riding=false;
 bike.pos=[player.pos.x+Math.cos(player.yaw)*0.9,player.pos.z-Math.sin(player.yaw)*0.9];
 bike.group.position.set(bike.pos[0],groundY(bike.pos[0],bike.pos[1]),bike.pos[1]);
 bike.group.rotation.y=player.yaw-Math.PI/2; // 车头朝移动方向(模型车头在本地-X,旧+PI/2是倒着骑)
 sfxBikeOff(); toast('🚲 下车了，自行车停在这儿'); }
-else if (it.kind==='shop'){ openShop(it.sp.name); } // 进店选礼物列表→选人送,好感按喜好
+else if (it.kind==='shop'){ recordBehavior('玩家进了'+it.sp.name+'选礼物',[],'shop'); openShop(it.sp.name); } // 进店选礼物列表→选人送,好感按喜好
 updateInteractTip(); // 立刻刷新提示/手机按钮字(上车变下车/铃铛),不等下一帧
 }
 function updateInteractAnims(dt){
@@ -3879,7 +4009,9 @@ camera.rotation.x+=(Math.random()-0.5)*sh; camera.rotation.z=(Math.random()-0.5)
 if (talkingTo){
 const ch=CHARACTERS.find(c=>c.id===talkingTo);
 if (Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1])>5.2){
-closeDialog(); toast(`你走开了，${ch.name}目送你离开…`);
+const wasGroup=groupChat; closeDialog();
+toast(wasGroup?'你走开了,她们继续聊她们的…':`你走开了，${ch.name}目送你离开…`);
+recordBehavior('玩家聊到一半走开了'+(wasGroup?'(群聊)':''),wasGroup||[ch.id],'leave');
 }
 }
 }
@@ -4190,20 +4322,157 @@ toX:pitchOnly?player.pos.x:tx,toZ:pitchOnly?player.pos.z:tz,
 toYaw:player.yaw+dyaw,toPitch:pitch};
 }
 
-function openDialog(id){
+
+/* NPC互相对话:AI生成不预设,设置开关 prefs.npcChatOn;玩家走近可加入群聊 */
+let _npcSocialT=0;
+function endNpcChat(why){ if(!npcChat) return; npcChat=null;}
+async function npcChatAI(a,b){
+const A=CHARACTERS.find(c=>c.id===a), B=CHARACTERS.find(c=>c.id===b);
+reloadPrefs(); const tLang=langOf(prefs.textLang), vLang=langOf(prefs.voiceLang), needAlt=vLang!==tLang;
+const sys=langDirective()+'\n你写 galgame《学院路物语》里两个女生在街边偶遇闲聊的台词,只输出JSON。'
++'\n'+A.name+':'+A.persona+'\n'+B.name+':'+B.persona
++'\n场景:'+zoneName(A.pos[0],A.pos[1])+',时段'+({day:'白天',dusk:'黄昏',night:'夜晚'}[prefs.timeOfDay]||'黄昏')
++',天气'+({clear:'晴',rain:'下雨',snow:'下雪'}[prefs.weather]||'晴')
++'\n'+A.name+'正在'+activityText(a)+';'+B.name+'正在'+activityText(b)+'。'
++'\n玩家「'+profile.name+'」在附近:'+playerDetailText(a)+'。她们可能聊到玩家,也可能聊自己的事。'
++(behaviorMemoryText(a)?'\n'+behaviorMemoryText(a):'')
++'\n输出:{"lines":[{"who":"'+a+'","text":"台词"'+(needAlt?',"tts":"语音语言版"':'')+',"expr":"nrm","action":"stay"}]}'
++'\n- 4-6句,两人交替,who只能是"'+a+'"或"'+b+'",expr从nrm/hap/shy/sur/ann/irr/dis/cry选。'
++'\n- action是这句说完身体立刻做的动作,必须和台词对应:说走/去/拜拜就"walk",说看/指就"point",打招呼"wave",道歉/谢谢"bow",站着聊"stay",看对方"face"。台词和动作不许对不上。'
++'\n- 台词口语带语气词停顿,像真人闲聊;全部用'+LANGS[tLang].name+'写。'
++(needAlt?'\n- 每句带tts字段:'+LANGS[vLang].name+'自然口语版。':'');
+const resp=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
+body:JSON.stringify({model:cfg.model,temperature:.9,max_tokens:needAlt?1200:800,
+messages:[{role:'system',content:sys},{role:'user',content:'（'+A.name+'和'+B.name+'在街边碰上了,自然地聊起来）'}]})});
+if(!resp.ok) throw new Error('HTTP '+resp.status);
+const data=await resp.json();
+const raw=data.choices?.[0]?.message?.content||'';
+const turn=parseTurnJSON(raw);
+return turn.lines.filter(l=>l.who===a||l.who===b).map((l,i)=>{
+const src=(JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)).lines||[])[i]||{};
+return {...l,action:src.action||'stay'};});
+}
+async function startNpcChat(a,b){
+if(npcChat||!cfg.key||prefs.npcChatOn===false) return;
+npcChat={a,b,busy:true,speaker:null,until:performance.now()+40000};
+const A=CHARACTERS.find(c=>c.id===a),B=CHARACTERS.find(c=>c.id===b);
+pushLog('旁白',A.name+'和'+B.name+'在街边聊了起来');
+try{
+const lines=await npcChatAI(a,b);
+if(!npcChat||npcChat.a!==a) return;
+npcChat.busy=false;
+for(const line of lines){
+if(!npcChat||groupChat||talkingTo) break; // 玩家加入/开对话就停,转群聊
+const ch=CHARACTERS.find(c=>c.id===line.who);
+const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+if(d>22) break; // 玩家走远了不演了
+npcChat.speaker=line.who; setExpr(line.who,line.expr||'nrm');
+charObjs[line.who].exprResetT=3;
+showSpeechBubble(line.who,line.text,3400);
+pushLog(ch.name,line.text);
+if(d<15) speakLine(line); // 近了听得见语音,远了只看气泡
+executeAction(line.who,line.action,line.who===a?b:a);
+await new Promise(r=>setTimeout(r,3000));
+if(npcChat) npcChat.speaker=null;
+}
+}catch(e){ /* AI失败就散了,不预设台词兜底 */}
+if(npcChat&&npcChat.a===a) npcChat=null;
+npcChatCooldowns[a+'-'+b]=Date.now()+90000;
+}
+function updateNpcSocial(dt){
+_npcSocialT-=dt; if(_npcSocialT>0) return; _npcSocialT=1.2;
+if(!started||talkingTo||groupChat||mobActive||deathSeqT>=0||prefs.npcChatOn===false||!cfg.key) return;
+if(npcChat){ if(performance.now()>npcChat.until) npcChat=null; return;}
+for(let i=0;i<CHARACTERS.length;i++)for(let j=i+1;j<CHARACTERS.length;j++){
+const A=CHARACTERS[i],B=CHARACTERS[j];
+const oa=charObjs[A.id],ob=charObjs[B.id];
+if(!oa||!ob||oa.down||ob.down||oa.crash||ob.crash) continue;
+if(followId===A.id||followId===B.id) continue;
+const d=Math.hypot(A.pos[0]-B.pos[0],A.pos[1]-B.pos[1]);
+const pd=Math.min(Math.hypot(player.pos.x-A.pos[0],player.pos.z-A.pos[1]),
+Math.hypot(player.pos.x-B.pos[0],player.pos.z-B.pos[1]));
+if(d<2.6&&pd<20&&Date.now()>(npcChatCooldowns[A.id+'-'+B.id]||0)&&Math.random()<0.55){
+startNpcChat(A.id,B.id); return;}
+}
+}
+/* 邀请同行 */
+function syncInviteBtn(){ const b=document.getElementById('btnInvite'); if(!b) return;
+b.textContent=followId&&followId===talkingTo?'🚶 结束同行':'🚶 邀请同行';}
+function toggleInvite(){
+if(!talkingTo||busy) return;
+const id=talkingTo, ch=CHARACTERS.find(c=>c.id===id);
+if(followId===id){ followId=null; syncInviteBtn();
+recordBehavior('玩家结束了和'+ch.name+'的同行散步',[id],'invite');
+toast('🚶 '+ch.name+'停下脚步,回去忙自己的事了');
+if(!busy) askAI(id,'（玩家说先散步到这里,你停下脚步道别,自然地回应）');
+return;}
+const prev=followId;
+const accept=guilt<60&&(aff[id]>=18||Math.random()<0.65);
+if(!accept){ recordBehavior('玩家邀请'+ch.name+'同行散步,被拒绝了',[id],'invite');
+toast('🚶 '+ch.name+'摇了摇头,现在不太想散步…');
+askAI(id,'（玩家邀请你一起散步同行,你现在不太想去,婉拒他,说清原因,自然地回应）');
+return;}
+followId=id; followSince=Date.now(); syncInviteBtn();
+recordBehavior('玩家邀请'+ch.name+'同行散步,'+ch.name+'答应了'+(prev?'（之前陪着的是'+(CHARACTERS.find(c=>c.id===prev)?.name||'')+'）':''),[id],'invite');
+addAff(id,2);
+checkWitnesses('invite',id,'邀请'+ch.name+'同行散步');
+toast('🚶 '+ch.name+'答应同行了!关掉对话带她逛逛吧,好感+2');
+askAI(id,'（玩家邀请你一起散步同行,你答应了,开心地回应,说说想去哪逛。之后你会跟在他身边走）');
+}
+/* 离太远喊名字:气泡+语音回应,不进对话 */
+let shoutBusy=false;
+async function shoutName(id){
+const ch=CHARACTERS.find(c=>c.id===id); if(!ch||shoutBusy) return;
+if(!cfg.key){ toast('先填好 API Key 才能喊她'); return;}
+shoutBusy=true;
+toast('📣 你喊了一声「'+ch.name+'!」');
+recordBehavior('玩家在远处喊了'+ch.name+'的名字',[id],'shout');
+const o=charObjs[id]; if(o&&o.roam) o.roam.yaw=Math.atan2(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+setExpr(id,'sur'); if(o)o.exprResetT=2.5;
+try{
+reloadPrefs(); const tLang=langOf(prefs.textLang),vLang=langOf(prefs.voiceLang),needAlt=vLang!==tLang;
+const resp=await fetch(cfg.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',
+headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
+body:JSON.stringify({model:cfg.model,temperature:.9,max_tokens:400,
+messages:[{role:'system',content:langDirective()+'\n你扮演'+ch.name+':'+ch.persona
++'\n玩家「'+profile.name+'」在远处喊你的名字,你回头大声回应一句,只输出JSON:{"lines":[{"who":"'+id+'","text":"回应"'
++(needAlt?',"tts":"语音语言版"':'')+',"expr":"sur","action":"wave"}]}'
++'\n你正在'+activityText(id)+';玩家:'+playerDetailText(id)+'。回应要像隔着街道喊话,短、响亮、带情绪,action和台词对应(wave挥手/walk走过去/stay站着喊)。text用'+LANGS[tLang].name+'写。'},
+{role:'user',content:'（玩家在远处喊:「'+ch.name+'!」）'}]})});
+if(!resp.ok) throw new Error('HTTP '+resp.status);
+const data=await resp.json(); const raw=data.choices?.[0]?.message?.content||'';
+const turn=parseTurnJSON(raw); const line=turn.lines[0];
+if(line){ line.who=id; setExpr(id,line.expr||'sur');
+showSpeechBubble(id,line.text,3800); pushLog(ch.name,line.text);
+speakLine(line);
+const src=(JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)).lines||[])[0]||{};
+executeAction(id,src.action||'wave');
+if(src.action==='walk'&&o&&o.roam){ o.roam.target=[player.pos.x+1,player.pos.z+1]; o.roam.state='walk'; o.roam.activity='朝玩家走过去';}
+}
+}catch(e){ toast('📣 '+ch.name+'好像没听清…');}
+shoutBusy=false;
+}
+
+function openDialog(id,groupIds){
 sfxUiOpen();
 if(charObjs[id]&&charObjs[id].down){ toast('💫 她倒在地上起不来，没法说话…'); return; }
 unlockPointer();
 if (!cfg.key){ toast('先填好 API Key 才能和她们对话'); openSettings(true); return; }
 talkingTo=id; playSfx('dialog',0.8);
+groupChat=(groupIds&&groupIds.length>1)?groupIds.slice():null;
+if(groupChat){ npcChat=null; syncInviteBtn();
+recordBehavior('玩家加入了'+groupChat.map(x=>CHARACTERS.find(c=>c.id===x)?.name).join('和')+'的群聊',groupChat,'group');}
 document.body.classList.add('talking'); // 收起手机动作按钮组,别挡对话框
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
 preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr); applyFaceTex(charObjs[id]);
 // 拉远平视取景:全身入镜+脸看得清
 frameDialog(ch);
+syncInviteBtn();
 const first = histories[id].length===0;
-askAI(id, first
+if(groupChat){ askAI(id,'（玩家走过来加入了你和'+groupChat.filter(x=>x!==id).map(x=>CHARACTERS.find(c=>c.id===x)?.name).join('、')+'的聊天,三个人一起聊。你们自然地把玩家拉进话题,两人都要说话）');}
+else askAI(id, first
 ? `（这是玩家第一次走近你。当前好感度 ${aff[id]}/100。主动打个招呼、自我介绍一下，开启一个话题）`
 : `（玩家又走回来找你了。当前好感度 ${aff[id]}/100。接着刚才的话题自然地打个招呼）`);
 }
@@ -4213,7 +4482,7 @@ if (aiAbort){ aiAbort.__closed=true; try{aiAbort.abort();}catch(e){} }
 dlgFrameAnim=null; clearInterval(typeTimer); typeTimer=null; typing=false;
 lineSeq++; waitingVoice=false; currentPresent=null;
 stopVoice();
-const _prevTalk=talkingTo; talkingTo=null; lineQueue=[]; currentOptions=null;
+const _prevTalk=talkingTo; talkingTo=null; groupChat=null; lineQueue=[]; currentOptions=null;
 document.body.classList.remove('talking');
 if (_prevTalk && charObjs[_prevTalk]) applyFaceTex(charObjs[_prevTalk]);
 dlg.style.display='none'; optsBox.style.display='none';
@@ -4234,6 +4503,8 @@ const id=talkingTo, ch=CHARACTERS.find(c=>c.id===id);
 feedState={id,t0:performance.now()};
 setExpr(id,'hap'); // 开心表情+面部面片
 addAff(id,2);
+recordBehavior('玩家喂'+ch.name+'吃了一根香肠',[id],'feed');
+checkWitnesses('feed',id,'喂'+ch.name+'吃香肠');
 pushLog(profile.name,'（喂'+ch.name+'吃了一根香肠）');
 toast('🌭 喂'+ch.name+'吃香肠，好感+2');
 const _feedId=id; [700,1250,1800].forEach(ms=>setTimeout(()=>{ if(talkingTo===_feedId) playSfx('chew',0.9,0.9+Math.random()*0.25); },ms));
@@ -4245,6 +4516,7 @@ else if (talkingTo===id) histories[id].push({role:'user',content:'（玩家喂�
 }
 document.getElementById('btnFeed').onclick=feedSausage;
 document.getElementById('btnGift').onclick=openGiftBag;
+document.getElementById('btnInvite').onclick=toggleInvite;
 
 let lineSeq=0, waitingVoice=false, currentPresent=null;
 let aiAbort=null; // 进行中的 AI 请求，离开对话时中止，避免 busy 卡死
@@ -4256,7 +4528,7 @@ dlgAvatarEl.style.display='none';
 for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }}
 else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
-if (line.expr) setExpr(ch.id,line.expr);}
+if (line.expr) setExpr(ch.id,line.expr); if(line.action) executeAction(ch.id,line.action,talkingTo);}
 fullLine=line.text;
 pushLog(line.who==='narrate'?'旁白':(ch?ch.name:line.who), line.text);
 prefetchVoice(lineQueue); // 预生成后面两句，推进即播
@@ -4376,14 +4648,18 @@ return `${langDirective()}
 
 放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，身高${profile.heightCm}cm，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
 玩家当前罪恶值 ${Math.round(guilt)}/100（${guiltLabel()}）：撞人撞动物会涨，慢慢降。${guilt>=60?'你对玩家明显反感戒备：语气冷、带刺、保持距离，affection 增量很难为正，玩家道歉也要将信将疑。':guilt>=30?'你对玩家有点警惕不满：语气比平时冷淡，会提起他骑车撞人的事，affection 增量偏保守。':guilt>=1?'你知道玩家骑车撞过人/动物，有点介意，合适时自然提一句提醒他小心。':'玩家清清白白，正常态度。'}
+${behaviorMemoryText(id)}
+你现在:${activityText(id)}。${followId===id?'你正陪玩家同行散步,边走边聊,提到路过的店/樱花/猫时自然带一句。':''}${groupChat?'群聊:现在是三个人一起聊:'+groupChat.map(x=>{const c=CHARACTERS.find(y=>y.id===x);return c?c.name+'('+c.persona+')':'';}).join(' / ')+'。lines里who可以是'+groupChat.map(x=>'"'+x+'"').join('或')+',两人交替说话、会互相接话吐槽,也回应玩家;affection可以给两人分别增减。':''}
+玩家此刻的细节:${playerDetailText(id)}。台词要和这些细节对应:他骑车/蹲着/拿着枪/坐着/淋雨/带着别人同行,你都要看得见并自然反应,不许装看不见。
+行为标签:每句台词带"action"字段,是你说这句时身体立刻做的动作,必须和台词对应:说走/去/拜拜="walk"(你会真的走开),站着聊="stay",挥手="wave",指东西="point",鞠躬道歉="bow",看玩家="face"。台词和动作对不上是重大错误。
 ${crashLog.length?'被撞记录：'+crashLog.slice(-5).map(r=>`${r.when} 玩家${r.kind==='fly'?'撞飞':'蹭到'}${r.name}（好感${r.affDelta}，罪恶+${r.guiltDelta}）`).join('；')+'。对话里要自然提起相关记录（尤其撞的是你本人时），别当没发生。':''}
 
 ${ch.persona}
 性格和说话方式严格按上面来，不要变成客服腔，不要提自己是 AI。
 
 
-{"lines":[{"who":"${id}","text":"台词"${needAlt?',"tts":"台词的语音语言版"':''},"expr":"nrm"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
-- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的，同一回合情绪有变化就逐句换 expr，不要全程 nrm。
+{"lines":[{"who":"${id}","text":"台词"${needAlt?',"tts":"台词的语音语言版"':''},"expr":"nrm","action":"stay"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
+- lines ${groupChat?'2-6':'1-4'} 句，who 只能是 ${groupChat?groupChat.map(x=>'"'+x+'"').join('、'):'"'+id+'"'} 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的，同一回合情绪有变化就逐句换 expr，不要全程 nrm。
 - 台词要像配音稿一样写出声音：短句、口语碎片、语气词（诶/嗯/啊/那个…）、停顿省略号…、感叹号！、疑问上扬？、重复和拖尾（「等等、等一下！」「才、才不是呢…」），情绪越强标点和语气词越明显；平静时也别写成书面陈述句。但别每句都堆满，强弱有对比才有情感。动作描写不要写进台词（括号里的会被删掉不出声），笑/叹气/哽咽直接写成发声词。
 - 台词 text、旁白和 options 全部用${LANGS[tLang].name}写（显示语言）。${needAlt?`
 - 每句角色台词必须额外带 "tts" 字段：同一句台词的自然${LANGS[vLang].name}版，text 仍是${LANGS[tLang].name}；旁白可以不带 tts。tts 不是直译，是配音演员的台本：按 expr 的情绪写${LANGS[vLang].name}口语，带该语言的语气词和停顿标点（如日语的「えっ、」「あの…」「ふふ」「はぁ」「〜！」），让语音合成能演出来，不要写成平直的书面句。`:''}
@@ -4408,7 +4684,7 @@ let tts=l.tts?String(l.tts):(vLang==='ja'&&l.ja?String(l.ja):'');
 if (needAlt && tts && !langMatches(text,tLang) && langMatches(text,vLang)
 && langMatches(tts,tLang) && !langMatches(tts,vLang)){ const tmp=text; text=tts; tts=tmp; }
 return { who:['znyx','cyjg','ljy','ctrx','zjm','narrate'].includes(l.who)?l.who:'narrate',
-text, ja:l.ja?String(l.ja):'', tts, expr:EXPRS.includes(l.expr)?l.expr:'nrm' };
+text, ja:l.ja?String(l.ja):'', tts, expr:EXPRS.includes(l.expr)?l.expr:'nrm', action:typeof l.action==='string'?l.action:'stay' };
 });
 obj.options=Array.isArray(obj.options)?obj.options.filter(o=>typeof o==='string'&&o.trim()).slice(0,4):[];
 if (!obj.options.length) obj.options=FALLBACK_OPTIONS[tLang].slice();
@@ -4542,6 +4818,7 @@ document.getElementById('cfgWeather').value=['rain','snow'].includes(prefs.weath
 document.getElementById('cfgJoyOn').value=prefs.joyOn===false?'off':'on';
 document.getElementById('cfgNameOn').value=prefs.nameOn===false?'off':'on';
 document.getElementById('cfgNpcHpOn').value=prefs.npcHpOn===true?'on':'off';
+document.getElementById('cfgNpcChatOn').value=prefs.npcChatOn===false?'off':'on';
 document.getElementById('cfgDlgPos').value=['top','mid','bottom'].includes(prefs.dlgPos)?prefs.dlgPos:'top';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
 document.getElementById('cfgSfxOn').value=prefs.sfxOn?'on':'off';
@@ -4594,6 +4871,7 @@ prefs.weather=document.getElementById('cfgWeather').value; applyEnv();
 prefs.joyOn=document.getElementById('cfgJoyOn').value!=='off'; prefs.joyUserSet=true; applyJoy();
 prefs.nameOn=document.getElementById('cfgNameOn').value!=='off'; applyNameplates();
 prefs.npcHpOn=document.getElementById('cfgNpcHpOn').value==='on'; applyNpcHp();
+prefs.npcChatOn=document.getElementById('cfgNpcChatOn').value!=='off'; if(!prefs.npcChatOn) npcChat=null;
 prefs.dlgPos=document.getElementById('cfgDlgPos').value; applyDlgPos();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
 prefs.sfxOn=document.getElementById('cfgSfxOn').value==='on';
@@ -5074,6 +5352,8 @@ prefs.joyOn=e.target.value!=='off'; prefs.joyUserSet=true; savePrefs(); applyJoy
 document.getElementById('cfgNameOn').addEventListener('change',e=>{
 prefs.nameOn=e.target.value!=='off'; savePrefs(); applyNameplates();
 });
+document.getElementById('cfgNpcChatOn')?.addEventListener('change',e=>{
+prefs.npcChatOn=e.target.value!=='off'; savePrefs(); if(!prefs.npcChatOn) npcChat=null;});
 document.getElementById('cfgNpcHpOn').addEventListener('change',e=>{
 prefs.npcHpOn=e.target.value==='on'; savePrefs(); applyNpcHp();
 });
@@ -5218,44 +5498,112 @@ home:[ch.pos[0],ch.pos[1]], side:Math.sign(ch.pos[0])||1, stepPhase:Math.random(
 }
 for (const ch of CHARACTERS) initRoam(charObjs[ch.id],ch);
 function pickRoamTarget(o,ch){
+const r=o.roam, roll=Math.random();
+// 作息优先:去该时段该去的地方干自己的事
+if(roll<0.55){ const sc=scheduleOf(ch.id);
+if(sc){ r.activity=sc.act; r.faceYaw=sc.face;
+const x=sc.x+(Math.random()-0.5)*1.4, z=sc.z+(Math.random()-0.5)*3;
+if(Math.hypot(x-ch.pos[0],z-ch.pos[1])>1.2) return [x,z];
+r.state='pause'; r.t=6+Math.random()*10; return null;}}
+// 串门:去找个同学,到了可能聊起来(NPC互聊触发)
+if(roll<0.78){ const others=CHARACTERS.filter(c=>c.id!==ch.id&&charObjs[c.id]&&!charObjs[c.id].down);
+if(others.length){ const f=others[Math.random()*others.length|0];
+r.activity='去找'+f.name; r.visitId=f.id;
+return [f.pos[0]+(Math.random()-0.5)*1.6,f.pos[1]+(Math.random()-0.5)*1.6];}}
+r.visitId=null; r.activity='沿街散步';
 for (let i=0;i<8;i++){
-const x=o.roam.side*(5.3+Math.random()*1.7);
-const z=THREE.MathUtils.clamp(o.roam.home[1]+(Math.random()*2-1)*ROAM.zRange,-40,40);
+const x=r.side*(5.3+Math.random()*1.7);
+const z=THREE.MathUtils.clamp(r.home[1]+(Math.random()*2-1)*ROAM.zRange,-40,42);
 if (Math.hypot(x-ch.pos[0],z-ch.pos[1])<3.5) continue;
 let clash=false;
 for (const c2 of CHARACTERS) if (c2!==ch && Math.hypot(x-c2.pos[0],z-c2.pos[1])<2.2) clash=true;
-for (const ob of PROP_OBSTACLES) if (Math.hypot(x-ob[0],z-ob[1])<1.15) clash=true; // 避开豆浆铺桌椅
+for (const ob of PROP_OBSTACLES) if (Math.hypot(x-ob[0],z-ob[1])<1.15) clash=true;
 if (!clash) return [x,z];
 }
-return null; // 选不到就原地歇着,别往脚边目标打转
+return null;
 }
-// 返回本帧状态：'walk' 正在溜达 / 'idle' 停下（待机或面对玩家）
+function steerMove(o,ch,tx,tz,dt,maxSpeed){
+const r=o.roam;
+let dx=tx-ch.pos[0], dz=tz-ch.pos[1];
+const dist=Math.hypot(dx,dz); if(dist<0.01) return dist;
+dx/=dist; dz/=dist;
+// 避障:道具/其他人/玩家(骑车冲来时躲开)
+let ax=0,az=0;
+for(const ob of PROP_OBSTACLES){ const ox=ch.pos[0]-ob[0],oz=ch.pos[1]-ob[1],od=Math.hypot(ox,oz);
+if(od<1.3&&od>0.01){ ax+=ox/od*(1.3-od)*1.6; az+=oz/od*(1.3-od)*1.6;}}
+for(const c2 of CHARACTERS){ if(c2===ch) continue;
+const ox=ch.pos[0]-c2.pos[0],oz=ch.pos[1]-c2.pos[1],od=Math.hypot(ox,oz);
+if(od<1.1&&od>0.01){ ax+=ox/od*(1.1-od)*1.2; az+=oz/od*(1.1-od)*1.2;}}
+const pd=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+if(riding&&pd<4&&typeof actualSpeed!=='undefined'&&actualSpeed>3){
+const ox=ch.pos[0]-player.pos.x,oz=ch.pos[1]-player.pos.z,od=pd||1;
+ax+=ox/od*1.4; az+=oz/od*1.4; if(!o._dodged){ o._dodged=true; setExpr(ch.id,'sur'); o.exprResetT=1.2;
+setTimeout(()=>o._dodged=false,4000);}}
+let vx=dx+ax, vz=dz+az; const vl=Math.hypot(vx,vz)||1; vx/=vl; vz/=vl;
+const arrive=Math.min(1,dist/1.4); // 接近目标减速,不冲过头打转
+const speed=maxSpeed*(0.35+0.65*arrive);
+r.vx=(r.vx||0)+(vx*speed-(r.vx||0))*Math.min(1,dt*4);
+r.vz=(r.vz||0)+(vz*speed-(r.vz||0))*Math.min(1,dt*4);
+ch.pos[0]=THREE.MathUtils.clamp(ch.pos[0]+r.vx*dt,-7.6,7.6);
+ch.pos[1]=THREE.MathUtils.clamp(ch.pos[1]+r.vz*dt,-42,52);
+const wantYaw=Math.atan2(r.vx,r.vz);
+let dy=wantYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+r.yaw+=THREE.MathUtils.clamp(dy,-2.4*dt,2.4*dt);
+r.stepPhase+=dt*Math.hypot(r.vx,r.vz)*3.4;
+return dist;
+}
+// 返回本帧状态：'walk' / 'idle'
 function updateRoam(o,ch,dt){
 const r=o.roam;
 const distPlayer=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
-const mustStop = talkingTo===ch.id || (started && distPlayer<ROAM.nearStop);
-if (mustStop){ r.state='pause'; r.t=Math.max(r.t,1.2); return 'idle'; }
+// 邀请同行:跟在玩家侧后方,远了小跑追,近了停下看玩家
+if(followId===ch.id&&started&&deathSeqT<0&&!mobActive){
+r.activity='陪玩家同行散步';
+if(talkingTo===ch.id){ r.vx=r.vz=0; return 'idle';}
+const back=1.35, sideOff=0.75;
+const tx=player.pos.x+Math.sin(player.yaw)*back+Math.cos(player.yaw)*sideOff;
+const tz=player.pos.z+Math.cos(player.yaw)*back-Math.sin(player.yaw)*sideOff;
+const d=Math.hypot(tx-ch.pos[0],tz-ch.pos[1]);
+if(d<0.55){ r.vx=r.vz=0;
+r.yaw=Math.atan2(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]); return 'idle';}
+const sp=d>6?3.4:d>3?2.2:1.25;
+steerMove(o,ch,tx,tz,dt,sp); return 'walk';
+}
+// NPC互聊中:站定面对对方
+if(npcChat&&(npcChat.a===ch.id||npcChat.b===ch.id)&&!groupChat){
+const other=CHARACTERS.find(c=>c.id===(npcChat.a===ch.id?npcChat.b:npcChat.a));
+if(other){ r.yaw=Math.atan2(other.pos[0]-ch.pos[0],other.pos[1]-ch.pos[1]); r.vx=r.vz=0;}
+return 'idle';
+}
+const mustStop = talkingTo===ch.id || (groupChat&&groupChat.includes(ch.id)) || (started && distPlayer<ROAM.nearStop &&!riding);
+if (mustStop){ r.state='pause'; r.t=Math.max(r.t,1.2); r.vx=r.vz=0;
+if(distPlayer<ROAM.nearStop) r.yaw=Math.atan2(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
+return 'idle';}
 r.t-=dt;
 if (r.state==='pause'){
-if (r.t<=0){ r.target=pickRoamTarget(o,ch); if(!r.target){r.t=2+Math.random()*3; return 'idle';} r.state='walk'; r.walkT=0; r.speedK=0.78+Math.random()*0.42; }
+// 停着干自己的事:朝作息点方向,偶尔瞥玩家/猫
+if(r.faceYaw!==undefined&&Math.random()<dt*0.5){
+let dy=r.faceYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+r.yaw+=THREE.MathUtils.clamp(dy,-1.2*dt,1.2*dt);}
+if (r.t<=0){ r.target=pickRoamTarget(o,ch);
+if(!r.target){ if(r.state!=='pause')r.state='pause'; r.t=Math.max(r.t,4+Math.random()*6); return 'idle';}
+r.state='walk'; r.walkT=0; r.speedK=0.85+Math.random()*0.3;}
 else return 'idle';
 }
 if (r.state==='walk' && r.target){
-const dx=r.target[0]-ch.pos[0], dz=r.target[1]-ch.pos[1];
-const dist=Math.hypot(dx,dz);
-if (dist<0.25){ r.state='pause'; r.t=Math.random()<0.18? 9+Math.random()*8 : 1.5+Math.random()*6.5; r.target=null; return 'idle'; }
-if (Math.random()<dt*0.03){ r.state='pause'; r.t=1+Math.random()*3.5; return 'idle'; } // 走一半随机停下发呆
+// 串门目标跟着同学走
+if(r.visitId){ const f=CHARACTERS.find(c=>c.id===r.visitId);
+if(f) r.target=[f.pos[0]+0.9,f.pos[1]+0.6];}
+const dist=Math.hypot(r.target[0]-ch.pos[0],r.target[1]-ch.pos[1]);
+if (dist<0.35){ r.state='pause'; r.vx=r.vz=0;
+const sc=scheduleOf(ch.id);
+r.t=r.visitId?5+Math.random()*6:(Math.random()<0.25?10+Math.random()*10:4+Math.random()*7);
+if(sc&&Math.hypot(sc.x-ch.pos[0],sc.z-ch.pos[1])<3){ r.activity=sc.act; r.faceYaw=sc.face;}
+r.target=null; r.visitId=null; return 'idle';}
 r.walkT=(r.walkT||0)+dt;
-if (r.walkT>16){ r.state='pause'; r.t=2+Math.random()*4; r.target=null; return 'idle'; } // 卡住超时放弃,防原地打转
-const wantYaw=Math.atan2(dx,dz);
-let dy=wantYaw-r.yaw; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
-const turnCap=2.0*dt; r.yaw+=THREE.MathUtils.clamp(dy,-turnCap,turnCap); // 转速封顶不甩头
-// 转向没对准时先慢走，避免横着滑/绕目标打转:差角大时近乎原地转身对准再走
-const speed=(o.model&&prefs.charMode!=='sprite'?ROAM.modelSpeed:ROAM.spriteSpeed)
-*(Math.abs(dy)>1.2?0.05:Math.max(0.25,Math.cos(dy)))*r.speedK;
-ch.pos[0]+=Math.sin(r.yaw)*speed*dt;
-ch.pos[1]+=Math.cos(r.yaw)*speed*dt;
-r.stepPhase+=dt*speed*3.4;
+if (r.walkT>22){ r.state='pause'; r.t=2+Math.random()*4; r.target=null; r.vx=r.vz=0; return 'idle';}
+const base=(o.model&&prefs.charMode!=='sprite'?ROAM.modelSpeed:ROAM.spriteSpeed)*r.speedK;
+steerMove(o,ch,r.target[0],r.target[1],dt,base);
 return 'walk';
 }
 return 'idle';
@@ -5372,8 +5720,9 @@ if (o.model){
  // 真模型朝向(o.baseYaw 是唯一真值,model.rotation.y=baseYaw+小动作偏移):
  // 溜达朝移动方向;停下保持原朝向不追玩家;只有对话中才转身面向玩家。
  // 旧 bug:左右张望小动作每帧往 rotation.y 累加 k*0.45,转速封顶拉不回=原地转圈
- const facePlayer = talkingTo===ch.id;
- const targetYaw=window.__faceYaw??(facePlayer? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw);
+ const facePlayer = talkingTo===ch.id || (groupChat&&groupChat.includes(ch.id)) || followId===ch.id;
+const npcPartner=(npcChat&&(npcChat.a===ch.id||npcChat.b===ch.id))?CHARACTERS.find(c=>c.id===(npcChat.a===ch.id?npcChat.b:npcChat.a)):null;
+ const targetYaw=window.__faceYaw??(npcPartner&&!groupChat? Math.atan2(npcPartner.pos[0]-ch.pos[0],npcPartner.pos[1]-ch.pos[1]): facePlayer&&roamState!=='walk'? Math.atan2(player.pos.x-ch.pos[0], player.pos.z-ch.pos[1]) : o.roam.yaw);
  if (o.baseYaw===undefined) o.baseYaw=o.model.rotation.y;
  let dy=targetYaw-o.baseYaw;
  dy=Math.atan2(Math.sin(dy),Math.cos(dy));
@@ -5466,7 +5815,7 @@ if (o.model){
    o.model.position.y=o.curAnim==='run'? Math.abs(Math.sin(phase))*0.018*k : 0;
  } else o.model.position.y=0;
  // 表情情绪姿态：对话且模型模式时按立绘姿势叠骨骼偏移（参数平滑、强度淡入淡出）
- const emoOn=(talkingTo===ch.id && prefs.charMode!=='sprite')?1:0;
+ const emoOn=(((talkingTo===ch.id||(npcChat&&npcChat.speaker===ch.id)||(o.actUntil&&performance.now()<o.actUntil)) && prefs.charMode!=='sprite'))?1:0;
  o.emoAmt=(o.emoAmt??0)+(emoOn-(o.emoAmt??0))*Math.min(1,dt*4.5);
  if (o.emoAmt>0.01){
    const tgt=emoPoseFor(ch.id,o.emoExpr||'nrm');
@@ -5495,7 +5844,7 @@ if (o.model){
    if (e.bounce) o.model.position.y+=Math.abs(Math.sin(t*7.2))*0.032*e.bounce*k; // 开心小跳
  }
  // 对话时头颈看向玩家脸（相机位置）：平滑转向、幅度钳制别扭脖子；溜达时不强制（淡出回正）
- const lookOn=(talkingTo===ch.id && prefs.charMode!=='sprite')?1:0;
+ const lookOn=(((talkingTo===ch.id||(groupChat&&groupChat.includes(ch.id))) && prefs.charMode!=='sprite'))?1:0;
  o.lookAmt=(o.lookAmt??0)+(lookOn-(o.lookAmt??0))*Math.min(1,dt*4.5);
  if (o.lookAmt>0.01 && (o.head||o.neck)){
    const dx=camera.position.x-ch.pos[0], dz=camera.position.z-ch.pos[1];
@@ -5535,7 +5884,7 @@ if (o.model){
  }
  // 非平常表情时切待机作底子叠立绘情绪姿势（说话手势会把姿势搅乱）；平常表情照常说话手势
  if (!window.__forceAnim) playModelAnim(o,
-   o.crash? 'idle' : talkingTo===ch.id? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
+   o.crash? 'idle': (talkingTo===ch.id||(npcChat&&npcChat.speaker===ch.id))? ((o.emoExpr&&o.emoExpr!=='nrm'&&o.actions&&o.actions.idle)?'idle':'talk')
    : roamState==='walk'? 'walk' : 'idle');
 }
 camera.updateMatrixWorld(true); // 同帧刷新,名字牌/气泡不滞后一帧
@@ -5562,7 +5911,17 @@ o.bubble.style.left=((projV.x*0.5+0.5)*innerWidth+42)+'px';
 o.bubble.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
 } else o.bubble.style.opacity=0; // 内联 opacity 必须同步清，否则摘 class 后气泡还留着
 }
+if(o.speech){
+if(o.speechUntil&&performance.now()>o.speechUntil){ o.speech.classList.remove('on'); o.speech.style.opacity=0;}
+else if(o.speech.classList.contains('on')){
+projV.set(ch.pos[0],0.14+(o.crashY||0)+ch.height+0.42,ch.pos[1]).project(camera);
+o.speech.style.opacity=projV.z>1?0:1;
+o.speech.style.left=((projV.x*0.5+0.5)*innerWidth)+'px';
+o.speech.style.top=((-projV.y*0.5+0.5)*innerHeight)+'px';
 }
+}
+}
+if(started) updateNpcSocial(dt);
 renderer.render(scene,camera);
 }
 tick();
@@ -5585,5 +5944,5 @@ get stamina(){return stamina;}, get playerHp(){return playerHp;}, set playerHp(v
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
 get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;}, get heightCm(){return profile.heightCm;},
-get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;},
+get talkingTo(){return talkingTo;}, get followId(){return followId;}, get npcChat(){return npcChat;}, get groupChat(){return groupChat;}, behaviorLog:()=>behaviorLog, recordBehavior, toggleInvite, shoutName, startNpcChat, executeAction, activityText, playerDetailText, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;},
 bikeCrashCheck, setRiding:v=>{riding=!!v;}, askAI, parseTurnJSON, validateTurnLang, langMatches, detectLang, histories};
