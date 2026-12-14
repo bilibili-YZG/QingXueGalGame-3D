@@ -2219,23 +2219,40 @@ m.position.set(-center.x*sc,-box.min.y*sc,-center.z*sc);
 bike.group.add(m); bike.model=m; bike.ready=true; window.__bikeReady=true;
 },undefined,err=>console.warn('自行车模型加载失败',err));
 let bellCtx=null;
-function ringBell(){ // 铃铛声：WebAudio 合成双音叮铃，音量跟音效设置
+function ringBell(){ // 高质量自行车铃:金属非谐泛音列+敲击噪声+双击+街道短混响(合成,无文件)
 if (!prefs.sfxOn || !(prefs.sfxVol>0)) return;
 try{
 bellCtx=bellCtx||new (window.AudioContext||window.webkitAudioContext)();
 if (bellCtx.state==='suspended') bellCtx.resume();
-const t0=bellCtx.currentTime;
-for (const [dt,f] of [[0,2093],[0.13,2637]]){
-const o=bellCtx.createOscillator(), g=bellCtx.createGain();
-o.type='sine'; o.frequency.value=f;
-g.gain.setValueAtTime(prefs.sfxVol*0.22,t0+dt);
-g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.55);
-o.connect(g).connect(bellCtx.destination); o.start(t0+dt); o.stop(t0+dt+0.6);
-const o2=bellCtx.createOscillator(), g2=bellCtx.createGain();
-o2.type='sine'; o2.frequency.value=f*2.76;
-g2.gain.setValueAtTime(prefs.sfxVol*0.06,t0+dt);
-g2.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.25);
-o2.connect(g2).connect(bellCtx.destination); o2.start(t0+dt); o2.stop(t0+dt+0.3);
+const ctx=bellCtx, t0=ctx.currentTime+0.01, vol=prefs.sfxVol;
+// 主输出:干声+反馈延迟混响尾巴,像街道回声
+const master=ctx.createGain(); master.gain.value=vol;
+const comp=ctx.createDynamicsCompressor(); comp.threshold.value=-16; comp.ratio.value=5;
+master.connect(comp); comp.connect(ctx.destination);
+const dly=ctx.createDelay(0.5); dly.delayTime.value=0.11;
+const fb=ctx.createGain(); fb.gain.value=0.28;
+const wet=ctx.createGain(); wet.gain.value=0.18;
+const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=5200;
+master.connect(dly); dly.connect(lp); lp.connect(fb); fb.connect(dly); lp.connect(wet); wet.connect(comp);
+// 铃碗泛音:基频+非整数倍泛音,高频衰减快低频拖尾长
+const partials=[[1,0.30,1.15],[2.02,0.16,0.75],[2.74,0.11,0.48],[3.76,0.07,0.32],[5.43,0.045,0.20],[7.91,0.025,0.12]];
+for (const [strike,base] of [[0,2637],[0.16,2960]]){ // 叮-铃双击,第二击略高
+ for (const [ratio,amp,dec] of partials){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type='sine'; o.frequency.value=base*ratio*(1+(Math.random()-0.5)*0.0015);
+  const ts=t0+strike;
+  g.gain.setValueAtTime(0,ts);
+  g.gain.linearRampToValueAtTime(amp,ts+0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001,ts+dec);
+  o.connect(g).connect(master); o.start(ts); o.stop(ts+dec+0.05);
+ }
+ // 敲击瞬态:短促金属噪声
+ const nb=ctx.createBuffer(1,ctx.sampleRate*0.03,ctx.sampleRate), nd=nb.getChannelData(0);
+ for(let i=0;i<nd.length;i++) nd[i]=(Math.random()*2-1)*Math.pow(1-i/nd.length,2);
+ const ns=ctx.createBufferSource(); ns.buffer=nb;
+ const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=3800;
+ const ng=ctx.createGain(); ng.gain.value=0.10;
+ ns.connect(hp).connect(ng).connect(master); ns.start(t0+strike);
 }
 }catch(e){}
 }
@@ -2822,7 +2839,10 @@ let sfxCtx=null, sfxNoiseBuf=null, sfxMaster=null;
 function sfxDest(ctx){ // 总线:增益->压缩器->输出,枪声/围殴叠加不爆音不刺耳
 if(!sfxMaster||sfxMaster.context!==ctx){ const comp=ctx.createDynamicsCompressor();
 comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=6; comp.attack.value=0.003; comp.release.value=0.24;
-sfxMaster=ctx.createGain(); sfxMaster.gain.value=0.92; sfxMaster.connect(comp); comp.connect(ctx.destination); }
+sfxMaster=ctx.createGain(); sfxMaster.gain.value=0.92; sfxMaster.connect(comp); comp.connect(ctx.destination);
+ try{ const dly=ctx.createDelay(0.6); dly.delayTime.value=0.13; const fb=ctx.createGain(); fb.gain.value=0.22;
+ const wet=ctx.createGain(); wet.gain.value=0.10; const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=4200;
+ sfxMaster.connect(dly); dly.connect(lp); lp.connect(fb); fb.connect(dly); lp.connect(wet); wet.connect(comp); }catch(e){} } // 街道短混响,音效不干
 return sfxMaster; }
 function ensureSfxCtx(){ try{ sfxCtx=sfxCtx||bellCtx||ambientCtx||new (window.AudioContext||window.webkitAudioContext)();
 bellCtx=bellCtx||sfxCtx; if(sfxCtx.state==='suspended') sfxCtx.resume(); sfxDest(sfxCtx);
@@ -5104,8 +5124,8 @@ if (!started){ // 开始前缓慢环绕展示
 camera.position.set(Math.sin(t*0.07)*7.5, 2.6, 15+Math.cos(t*0.07)*3);
 camera.lookAt(0,1.4,-2);
 } else updatePlayer(dt);
-updatePrecip(dt,t); updateParticles(dt,t); updateCat(deathSeqT>=0?0:dt); updatePigeons(deathSeqT>=0?0:dt,t); // 死亡演出:动物停住不动
-updateBike(); updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
+if(_frameN%2===0){ updatePrecip(dt*2,t); updateParticles(dt*2,t); } // 粒子隔帧刷新累计dt updateCat(deathSeqT>=0?0:dt); updatePigeons(deathSeqT>=0?0:dt,t); // 死亡演出:动物停住不动
+updateBike(); if(_frameN%2===0) updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
 if(started&&guilt>0&&!mobActive){ guilt=Math.max(0,guilt-dt/18);
 if(Math.floor(guilt)!==Math.floor(guilt+dt/18)){ saveGuilt(); renderAff();}}
 if(started&&mobActive&&deathSeqT<0){
@@ -5120,11 +5140,11 @@ if(guilt<=0) deathReset(); }}
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 updateLampPool(); updateCulling(dt);
 // 阴影隔帧:手机每3帧/电脑每2帧更新一次(影子滞后一两帧看不出,阴影渲染省一半以上)
-_frameN=(_frameN||0)+1; if(_frameN%(IS_TOUCH?3:2)===0) renderer.shadowMap.needsUpdate=true;
+_frameN=(_frameN||0)+1; if(_frameN%(IS_TOUCH?4:3)===0) renderer.shadowMap.needsUpdate=true; // 原模型不减面:阴影刷新降频
 // 动态分辨率:统计帧耗时,持续慢降DPR保流畅,持续快升回
 _dynAcc=(_dynAcc||0)+dt; _dynN=(_dynN||0)+1;
-if(_dynN>=45){ const avg=_dynAcc/_dynN; _dynAcc=0; _dynN=0;
- if(avg>0.021&&dynDpr>0.7){ dynDpr=Math.max(0.7,+(dynDpr-0.12).toFixed(2)); renderer.setPixelRatio(dynDpr); }
+if(_dynN>=30){ const avg=_dynAcc/_dynN; _dynAcc=0; _dynN=0;
+ if(avg>0.020&&dynDpr>0.6){ dynDpr=Math.max(0.6,+(dynDpr-0.15).toFixed(2)); renderer.setPixelRatio(dynDpr); }
  else if(avg<0.0135&&dynDpr<dynDprCap){ dynDpr=Math.min(dynDprCap,+(dynDpr+0.06).toFixed(2)); renderer.setPixelRatio(dynDpr); } }
 sunLight.position.set(player.pos.x+sunOffset[0],sunOffset[1],player.pos.z+sunOffset[2]);
 sunLight.target.position.set(player.pos.x,0,player.pos.z);
@@ -5192,7 +5212,7 @@ if (o.model){
  const offsetBones=[o.footL,o.footR,o.upLegL,o.upLegR,o.shinL,o.shinR,o.armL,o.armR,o.foreL,o.foreR,o.handL,o.handR,o.head,o.neck,o.spine].filter(Boolean);
  if (o.poseSaved) for (const [bone,q] of o.poseSaved) bone.quaternion.copy(q);
  if (o.mixer){ const _md=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
-   const _step=(talkingTo===ch.id||_md<22)?1:_md<40?2:4; // 远处动画降频,累计dt补齐不慢动作
+   const _step=(talkingTo===ch.id||_md<18)?1:_md<35?3:6; // 远处动画降频,累计dt补齐不慢动作
    o._mixAcc=(o._mixAcc||0)+dt; o._mixN=(o._mixN||0)+1;
    if(o._mixN>=_step){ const _mdt=o._mixAcc; o._mixAcc=0; o._mixN=0;
      o.mixer.update(deathSeqT>=0?0:(o.down?_mdt*Math.max(0,1-(o.downFallT||0)*1.4):_mdt)); } } // 倒地后动画渐停
