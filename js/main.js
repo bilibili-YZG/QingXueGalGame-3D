@@ -39,6 +39,7 @@ let guilt=0; try{ const g=JSON.parse(localStorage.getItem('xyl3d_guilt')||'null'
 if(g&&isFinite(g.v)) guilt=Math.max(0,Math.min(100,g.v-Math.floor((Date.now()-(g.t||Date.now()))/60000)));}catch(e){}
 let crashLog=(()=>{const v=lsJSON('xyl3d_crashlog',[]);return Array.isArray(v)?v.filter(r=>r&&typeof r==='object'&&typeof r.name==='string').slice(-30):[];})();
 let mobActive=false, mobT=0, mobHitT=0, mobPunchT=0;
+let playerHp=100; // 玩家血量100,围殴挨打扣,脱离后慢慢回,归零死亡结算
 let deathSeqT=-1, deathCam=null, deathBeatStage=0; // 玩家死亡演出:冻结全场+镜头倒地+渐黑,再结算
 function mobAttackersAlive(){ let n=0;
 for(const ch of CHARACTERS){ const o=(typeof charObjs!=='undefined')?charObjs[ch.id]:null; if(o&&!o.down&&!o.crash) n++; }
@@ -63,7 +64,7 @@ const HEIGHT_DEFAULT_CM={m:170,f:155};
 function clampHeightCm(v,gender){ const n=Math.round(Number(v)); return Number.isFinite(n)?Math.min(220,Math.max(120,n)):HEIGHT_DEFAULT_CM[gender==='f'?'f':'m']; }
 profile.heightCm=clampHeightCm(profile.heightCm,profile.gender);
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, npcHpOn:false, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, lsObj('xyl3d_prefs'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, (prefs.voices&&typeof prefs.voices==='object')?prefs.voices:{});
@@ -1119,7 +1120,7 @@ scene.add(group);
 // 名字牌
 const plate = document.createElement('div');
 plate.className='nameplate';
-plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><span class="tip">${dynT(IS_TOUCH?'点互动键对话':'按 E 对话')}</span>`;
+plate.innerHTML=`<span class="nm" style="color:${ch.color}">${ch.name}</span><span class="tip">${dynT(IS_TOUCH?'点互动键对话':'按 E 对话')}</span><span class="npchp" style="display:none;width:64px;height:5px;margin:3px auto 0;background:rgba(0,0,0,.45);border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:100%;background:linear-gradient(90deg,#7be495,#2fbf71);transform-origin:left center"></i></span>`;
 document.body.appendChild(plate);
 const bubble=document.createElement('div');
 bubble.className='emobubble';
@@ -2347,7 +2348,7 @@ toast('💀 你被围殴打倒了…');
 function doDeathReset(){
 deathSeqT=-1; deathCam=null;
 const fade=document.getElementById('deathFade'); if(fade) fade.style.opacity='0';
-mobActive=false; mobT=mobHitT=0; guilt=0; crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
+mobActive=false; mobT=mobHitT=0; guilt=0; playerHp=100; renderPlayerHp(); crashLog=[]; logEntries=[]; giftBag=[]; riding=false; crashSlowT=crashShakeT=0; bike.pos=[-7.8,-24]; bike.group.position.set(-7.8,0.14,-24); bike.group.rotation.set(0,-Math.PI/2,0.045); equipped='hand'; try{localStorage.setItem('xyl3d_equipped','hand');}catch(e){} dlgFrameAnim=null; stopVoice(); saveGiftBag();
 try{ localStorage.removeItem('xyl3d_gunTaken'); if(gunPickup) gunPickup.visible=true;
 for(const k in charObjs){ charObjs[k].hp=100; charObjs[k].down=false; charObjs[k].group.rotation.x=0; }
 for(const c of cats){ c.hp=50; c.down=false; if(c.group)c.group.rotation.z=0; }
@@ -3160,6 +3161,9 @@ knob.style.transform=`translate(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px))
 }
 }
 // 显示角色名称开关（设置里选，默认显示，存 prefs 即时生效；关掉只隐藏头顶名字牌，情绪气泡保留）
+function applyNpcHp(){ const on=prefs.npcHpOn===true;
+for (const id in charObjs){ const o=charObjs[id]; const el=o&&o.plate&&o.plate.querySelector('.npchp');
+if(el) el.style.display=on?'block':'none'; } }
 function applyNameplates(){
 const on=prefs.nameOn!==false;
 for (const id in charObjs){ const o=charObjs[id]; if (o&&o.plate) o.plate.style.display=on?'':'none'; }
@@ -3391,6 +3395,16 @@ let tracerT=0;
 function fireTracer(to){ const from=new THREE.Vector3(); muzzleFlash.getWorldPosition(from);
 const pos=tracerGeo.attributes.position; pos.setXYZ(0,from.x,from.y,from.z); pos.setXYZ(1,to.x,to.y,to.z); pos.needsUpdate=true;
 tracerMat.opacity=0.9; tracerT=0.07; }
+// 玩家血条:左下体力条上方常驻显示
+const playerHpEl=document.createElement('div');
+playerHpEl.style.cssText='position:fixed;left:14px;bottom:calc(52px + env(safe-area-inset-bottom));z-index:20;width:150px;display:none;pointer-events:none';
+playerHpEl.innerHTML='<div style="font-size:11px;letter-spacing:2px;color:#ffb3c2;text-shadow:0 1px 2px #000;margin-bottom:3px">❤️ 血量 <span id="playerHpVal">100</span></div><div style="height:8px;background:rgba(255,255,255,.18);border:1px solid rgba(255,170,190,.45);border-radius:4px;overflow:hidden"><div id="playerHpBar" style="height:100%;width:100%;background:linear-gradient(90deg,#ff5f8f,#ff3040);border-radius:4px;transition:width .2s"></div></div>';
+document.body.appendChild(playerHpEl);
+function renderPlayerHp(){ playerHpEl.style.display=started?'block':'none';
+const v=Math.max(0,Math.min(100,Math.round(playerHp)));
+const bar=document.getElementById('playerHpBar'), val=document.getElementById('playerHpVal');
+if(bar) bar.style.width=v+'%'; if(val) val.textContent=v;
+playerHpEl.style.opacity=v>=100?0.55:1; }
 // 装备栏 UI
 const equipBar=document.createElement('div');
 equipBar.style.cssText='position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:none;gap:6px;z-index:19';
@@ -3412,7 +3426,9 @@ b.style.cssText='width:52px;height:52px;border-radius:12px;border:2px solid '+(e
 ';background:rgba(24,16,42,'+(equipped===k?'0.9':'0.62')+');color:#ffe9c4;cursor:pointer;font-size:20px;position:relative;opacity:'+(n>0||k==='hand'?'1':'0.4');
 b.innerHTML=icon+'<span style="position:absolute;right:3px;bottom:1px;font-size:11px">'+(k==='hand'?'':('×'+n))+'</span>'+
 '<span style="position:absolute;left:4px;top:1px;font-size:10px;opacity:.7">'+(i+1)+'</span>';
-b.title=name; b.onclick=()=>equipItem(k);
+b.title=name; b.style.touchAction='none'; b.style.userSelect='none'; b.style.webkitUserSelect='none';
+// pointerdown 而非 onclick:摇杆按住移动时第二根手指的 click 会被多指触控吞掉,移动中切不了物品栏
+b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); equipItem(k); });
 equipBar.appendChild(b);
 });
 }
@@ -3433,7 +3449,7 @@ function useEquipped(){ // F键按当前装备用
 if (equipped==='gun'){ if(talkingTo) scareWithGun(talkingTo); else shootGun(); return; }
 if (equipped==='drink'){
 if (bagItems.drink<=0){ toast('🥤 没饮料了'); return; }
-bagItems.drink--; saveBagItems(); stamina=Math.min(100,stamina+45); exhausted=false;
+bagItems.drink--; saveBagItems(); stamina=Math.min(100,stamina+45); playerHp=Math.min(100,playerHp+20); renderPlayerHp(); exhausted=false;
 sfxDrink(); toast('🥤 咕咚咕咚喝完，体力恢复了'); renderEquipBar(); return; }
 if (talkingTo){ if(equipped==='gift') openGiftBag(); else feedSausage(); return; }
 feedCat();
@@ -3446,16 +3462,16 @@ shootGun();
 // 背包面板按钮
 const btnBag=document.createElement('button');
 btnBag.textContent=dynT('🎒 背包');
-btnBag.style.cssText='position:fixed;right:14px;top:118px;z-index:19;background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 16px;font-size:14px;cursor:pointer;display:none';
+btnBag.style.cssText='position:fixed;left:12px;top:104px;touch-action:none;z-index:19;background:rgba(24,16,42,.78);border:1px solid rgba(255,190,90,.6);color:#ffe9c4;border-radius:999px;padding:7px 16px;font-size:14px;cursor:pointer;display:none';
 document.body.appendChild(btnBag);
-btnBag.onclick=()=>{
+btnBag.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation();
 sfxUiOpen(); unlockPointer();
 const rows=EQUIP_DEFS.slice(1).map(([k,icon,name])=>({icon,name:name+' ×'+equipCount(k),
 desc:k==='gun'?'装备后左键开枪 · 聊天可举枪吓人':k==='sausage'?'装备后 F 喂猫/喂她':k==='drink'?'装备后 F 喝,回体力':'聊天时点「送礼物」选一件当面送',
 right:equipped===k?'手持中':'装备',onClick:()=>{ equipItem(k); closeGiftPanel(); }}));
 for (const g of giftBag) rows.push({icon:g.icon||'🎁',name:g.item,desc:(g.shop||'')+(g.desc?' · '+g.desc:''),right:'',onClick:()=>{}});
 giftCard('🎒 背包','礼物 / 手枪 / 香肠 / 饮料都在这,点装备切换手持（数字键 1-5 / Q 也行）',rows,'关上背包');
-};
+});
 // 血量:人物100 动物50,不显示;受伤反应+倒地
 function damageChar(id,dmg){
 const o=charObjs[id]; if(!o||o.down) return;
@@ -3548,7 +3564,7 @@ renderAff();
 toast('💥 砰！子弹打空了，街上的人都吓了一跳'); }
 }
 function updateEquip(dt,t){
-btnBag.style.display=started?'block':'none';
+btnBag.style.display=started?'block':'none'; if(playerHpEl.style.display===(started?'none':'block')||!started) renderPlayerHp();
 if (equipBar.style.display==='none'&&started) renderEquipBar();
 vmGun.visible=equipped==='gun'&&hasGun();
 vmSausage.visible=equipped==='sausage'&&bagItems.sausage>0;
@@ -4445,6 +4461,7 @@ document.getElementById('cfgTimeOfDay').value=ENV_PRESETS[prefs.timeOfDay]?prefs
 document.getElementById('cfgWeather').value=['rain','snow'].includes(prefs.weather)?prefs.weather:'clear';
 document.getElementById('cfgJoyOn').value=prefs.joyOn===false?'off':'on';
 document.getElementById('cfgNameOn').value=prefs.nameOn===false?'off':'on';
+document.getElementById('cfgNpcHpOn').value=prefs.npcHpOn===true?'on':'off';
 document.getElementById('cfgDlgPos').value=['top','mid','bottom'].includes(prefs.dlgPos)?prefs.dlgPos:'top';
 document.getElementById('cfgVoiceOn').value=prefs.voiceOn?'on':'off';
 document.getElementById('cfgSfxOn').value=prefs.sfxOn?'on':'off';
@@ -4496,6 +4513,7 @@ if (_todSel!==prefs.timeOfDay) setEnvPhase(_todSel); // 没改时段就不重置
 prefs.weather=document.getElementById('cfgWeather').value; applyEnv();
 prefs.joyOn=document.getElementById('cfgJoyOn').value!=='off'; prefs.joyUserSet=true; applyJoy();
 prefs.nameOn=document.getElementById('cfgNameOn').value!=='off'; applyNameplates();
+prefs.npcHpOn=document.getElementById('cfgNpcHpOn').value==='on'; applyNpcHp();
 prefs.dlgPos=document.getElementById('cfgDlgPos').value; applyDlgPos();
 prefs.voiceOn=document.getElementById('cfgVoiceOn').value==='on';
 prefs.sfxOn=document.getElementById('cfgSfxOn').value==='on';
@@ -4937,7 +4955,7 @@ function startGame(){
 started=true;
 document.body.classList.add('started');
 document.getElementById('startMask').style.display='none';
-applyJoy(); applyNameplates();
+applyJoy(); applyNameplates(); applyNpcHp();
 toast(IS_TOUCH?'走近人物，点互动键或点她对话':'走近人物，按 E 或点她对话');
 }
 document.getElementById('btnStart').onclick=()=>{
@@ -4975,6 +4993,9 @@ prefs.joyOn=e.target.value!=='off'; prefs.joyUserSet=true; savePrefs(); applyJoy
 });
 document.getElementById('cfgNameOn').addEventListener('change',e=>{
 prefs.nameOn=e.target.value!=='off'; savePrefs(); applyNameplates();
+});
+document.getElementById('cfgNpcHpOn').addEventListener('change',e=>{
+prefs.npcHpOn=e.target.value==='on'; savePrefs(); applyNpcHp();
 });
 document.getElementById('cfgDlgPos').addEventListener('change',e=>{
 prefs.dlgPos=e.target.value; savePrefs(); applyDlgPos();
@@ -5189,6 +5210,7 @@ camera.lookAt(0,1.4,-2);
  updatePlayer(dt); }
 if(_frameN%2===0){ updatePrecip(dt*2,t); updateParticles(dt*2,t); } // 粒子隔帧刷新累计dt updateCat(deathSeqT>=0?0:dt); updatePigeons(deathSeqT>=0?0:dt,t); // 死亡演出:动物停住不动
 updateBike(); if(_frameN%2===0) updateInteractTip(); updateInteractAnims(dt); updateEquip(dt,t);
+if(started&&!mobActive&&deathSeqT<0&&playerHp<100){ playerHp=Math.min(100,playerHp+dt*1.5); renderPlayerHp(); }
 if(started&&guilt>0&&!mobActive){ guilt=Math.max(0,guilt-dt/18);
 if(Math.floor(guilt)!==Math.floor(guilt+dt/18)){ saveGuilt(); renderAff();}}
 if(started&&mobActive&&deathSeqT<0){
@@ -5196,10 +5218,10 @@ if(mobAttackersAlive()<=0) stopMobNoAttackers(); // 所有人都死了:立刻停
 else { mobT+=dt; mobHitT+=dt; mobPunchT+=dt;
 guilt=Math.max(0,guilt-dt*3.4);
 crashShakeT=Math.max(crashShakeT,0.18);
-if(mobPunchT>=0.55){ mobPunchT=0; if(typeof sfxMobHit==='function') sfxMobHit(); flashHitVignette(); }
+if(mobPunchT>=0.55){ mobPunchT=0; playerHp=Math.max(0,playerHp-2); renderPlayerHp(); if(typeof sfxMobHit==='function') sfxMobHit(); flashHitVignette(); }
 if(mobHitT>=5){ mobHitT=0; for(const ch of CHARACTERS) addAff(ch.id,-1); renderAff();}
 else if(Math.floor(mobT*2)!==Math.floor((mobT-dt)*2)) renderAff();
-if(guilt<=0) deathReset(); }}
+if(guilt<=0||playerHp<=0) deathReset(); }}
 // 方向光阴影相机跟随玩家：影子始终罩住周边，贴图密度不浪费在远处
 updateLampPool(); updateCulling(dt);
 _frameN=(_frameN||0)+1;
@@ -5444,6 +5466,10 @@ o.plate.style.opacity=behind?0:1;
 o.plate.style.transform=`translate(${((projV.x*0.5+0.5)*innerWidth).toFixed(1)}px,${((-projV.y*0.5+0.5)*innerHeight).toFixed(1)}px) translate(-50%,-100%)`;
 const d=Math.hypot(player.pos.x-ch.pos[0],player.pos.z-ch.pos[1]);
 o.plate.classList.toggle('near', started &&!talkingTo && d<3.4);
+if (prefs.npcHpOn===true){ const _hb=o.plate.querySelector('.npchp i');
+if(_hb){ const _hp=Math.max(0,Math.min(100,o.hp===undefined?100:o.hp));
+_hb.style.transform='scaleX('+(_hp/100)+')';
+_hb.style.background=_hp>50?'linear-gradient(90deg,#7be495,#2fbf71)':_hp>25?'linear-gradient(90deg,#ffd76a,#ff9a3d)':'linear-gradient(90deg,#ff7a7a,#e04a4a)'; } }
 if (o.bubble){
 if (o.bubble.classList.contains('on') && o.bubbleUntil && performance.now()>o.bubbleUntil){
 o.bubble.classList.remove('on');
@@ -5475,7 +5501,7 @@ start:()=>document.getElementById('btnStart').click(),
 get started(){return started;}, get cfg(){return cfg;},
 get profile(){return profile;}, systemPrompt, cat, doupi, shiba, cats, pigeons, petCat, feedCat, nearestCat, doInteract, nearestInteract, get catAff(){return cat.aff;}, get doupiAff(){return doupi.aff;}, get shibaAff(){return shiba.aff;}, get sitting(){return sitting;}, get gift(){return giftBag;}, get guilt(){return guilt;}, set guilt(v){guilt=v;}, get mobActive(){return mobActive;}, recordCrash, startMob, deathReset, scareWithGun, shootGun, pickupGun, equipItem, get equipped(){return equipped;}, get bagItems(){return bagItems;}, get gunPickup(){return gunPickup;}, damageChar, damageAnimal, crashLog:()=>crashLog, shopSpots, treeGroups, lampSpots,
 get viewMode(){return viewMode;}, tryJump,
-get stamina(){return stamina;}, get exhausted(){return exhausted;},
+get stamina(){return stamina;}, get playerHp(){return playerHp;}, set playerHp(v){playerHp=v; renderPlayerHp();}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
 get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;}, get heightCm(){return profile.heightCm;},
