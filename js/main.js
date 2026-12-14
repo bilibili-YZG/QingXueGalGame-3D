@@ -59,7 +59,7 @@ lsObj('xyl3d_player'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
 // 偏好：灵敏度/画质/AI 语音
-const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'zh', ttsProvider:'bailian',
+const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
 voices:{znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}}, lsObj('xyl3d_prefs'));
 prefs.voices = Object.assign({znyx:'',cyjg:'',ljy:'',ctrx:'',zjm:''}, (prefs.voices&&typeof prefs.voices==='object')?prefs.voices:{});
