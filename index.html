@@ -367,6 +367,11 @@
       <button type="button" class="genderBtn" id="genderM">♂ 男生</button>
       <button type="button" class="genderBtn" id="genderF">♀ 女生</button>
     </div>
+    <label>你的身高 <span id="heightVal"></span></label>
+    <div style="display:flex;gap:10px;align-items:center">
+      <input id="cfgHeight" type="range" min="120" max="220" step="1" style="flex:1">
+      <input id="cfgHeightNum" type="number" min="120" max="220" step="1" style="width:76px" aria-label="身高厘米">
+    </div>
     <label>接口地址 Base</label>
     <input id="cfgBase" type="text" placeholder="https://api.deepseek.com/v1">
     <label>API Key</label>
@@ -567,6 +572,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261214e"></script>
+<script type="module" src="js/main.js?v=20261214f"></script>
 </body>
 </html>

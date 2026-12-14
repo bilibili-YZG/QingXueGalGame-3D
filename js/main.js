@@ -58,6 +58,10 @@ let profile = Object.assign({name:'转校生', gender:'m'},
 lsObj('xyl3d_player'));
 if (profile.gender!=='f') profile.gender='m';
 if (!String(profile.name||'').trim()) profile.name='转校生';
+// 主角身高自由设置(cm)：默认男170/女155，范围120-220，存档案
+const HEIGHT_DEFAULT_CM={m:170,f:155};
+function clampHeightCm(v,gender){ const n=Math.round(Number(v)); return Number.isFinite(n)?Math.min(220,Math.max(120,n)):HEIGHT_DEFAULT_CM[gender==='f'?'f':'m']; }
+profile.heightCm=clampHeightCm(profile.heightCm,profile.gender);
 // 偏好：灵敏度/画质/AI 语音
 const prefs = Object.assign({sens:1, quality:'high', charMode:'model', timeOfDay:'dusk', weather:'clear', joyOn:matchMedia('(pointer:coarse)').matches, joyUserSet:false, nameOn:true, dlgPos:'top', voiceOn:true, sfxOn:true, sfxVol:0.7, textLang:'zh', voiceLang:'ja', ttsProvider:'bailian',
 ttsBase:'https://dashscope.aliyuncs.com', ttsKey:'', ttsModel:'cosyvoice-v3.5-flash',
@@ -111,7 +115,7 @@ const UI_I18N={
 '按钮推进台词':['ボタンでセリフを進める','button advances lines','버튼으로 대사 진행'],
 '🧑 主角面板':['🧑 主人公パネル','🧑 Protagonist Panel','🧑 주인공 패널'],
 '关闭':['閉じる','Close','닫기'],'保存':['保存','Save','저장'],
-'你的名字':['あなたの名前','Your name','당신의 이름'],'你的性别':['あなたの性別','Your gender','당신의 성별'],
+'你的名字':['あなたの名前','Your name','당신의 이름'],'你的性别':['あなたの性別','Your gender','당신의 성별'],'你的身高':['あなたの身長','Your height','당신의 키'],
 '♂ 男生':['♂ 男子','♂ Male','♂ 남자'],'♀ 女生':['♀ 女子','♀ Female','♀ 여자'],
 '接口地址 Base':['API Base URL','API Base URL','API Base URL'],
 '模型':['モデル','Model','모델'],'获取模型列表':['モデル一覧を取得','Fetch model list','모델 목록 가져오기'],
@@ -2786,12 +2790,11 @@ blob.material.opacity=0.32/(1+h*3.5);
 const spread=1+Math.min(h,1.5)*0.32; blob.scale.set(spread,spread,1); } }
 /* ================= 第一人称眼高（无主角小人、无视角切换） ================= */
 const viewMode='first';
-// 主角身高：男性 1.72、女性 1.62，眼高按此取（女性眼高略高于常一江眼位、低于李佳瑜，男性俯视众人）；
-// 设置里点性别即热改变眼高，保存后与档案一致（关设置未保存会还原）
-const EYE_H_BY_GENDER={ m:1.72, f:1.62 };
-let EYE_H=EYE_H_BY_GENDER[profile.gender==='f'?'f':'m'];
-function applyEyeHeight(gender){
-EYE_H=EYE_H_BY_GENDER[gender==='f'?'f':'m'];
+// 主角身高自由设置(默认男170/女155cm)；眼高=身高-10cm(眼睛不在头顶,同身高平视,旧版眼高=身高视角偏高)
+// 设置里拖滑杆即热改变眼高，保存后与档案一致（关设置未保存会还原）
+let EYE_H=profile.heightCm/100-0.10;
+function applyEyeHeight(heightCm){
+EYE_H=clampHeightCm(heightCm,profile.gender)/100-0.10;
 }
 // 地面高:马路0/人行道0.14/广场0.18;进广场在石阶带(距广场心14.3→12.7)平滑爬升,不再z>44硬跳0.14抽搐
 function groundY(x,z){
@@ -4237,7 +4240,7 @@ return `${langDirective()}
 
 你正在扮演 galgame《学院路物语》里的角色，和玩家对话。只输出一个 JSON 对象，不要任何其他文字、不要 markdown 代码块。
 
-放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
+放学后，清华附中学院路学校门口的街道。黄昏，路灯刚亮。${ch.name}站在街边，${others}也在附近。玩家叫「${profile.name}」，是刚转学来的${profile.gender==='f'?'女生':'男生'}转校生，身高${profile.heightCm}cm，站在你面前和你说话，也可能随时走开。称呼玩家时自然地用名字「${profile.name}」（还不熟时也可以叫同学），台词里涉及玩家性别时按${profile.gender==='f'?'女生':'男生'}来，千万别搞错。你对玩家当前的好感度是 ${aff[id]}/100，态度亲疏按这个来：低时客气疏离，高时亲近放松、会主动找话题。
 玩家当前罪恶值 ${Math.round(guilt)}/100（${guiltLabel()}）：撞人撞动物会涨，慢慢降。${guilt>=60?'你对玩家明显反感戒备：语气冷、带刺、保持距离，affection 增量很难为正，玩家道歉也要将信将疑。':guilt>=30?'你对玩家有点警惕不满：语气比平时冷淡，会提起他骑车撞人的事，affection 增量偏保守。':guilt>=1?'你知道玩家骑车撞过人/动物，有点介意，合适时自然提一句提醒他小心。':'玩家清清白白，正常态度。'}
 ${crashLog.length?'被撞记录：'+crashLog.slice(-5).map(r=>`${r.when} 玩家${r.kind==='fly'?'撞飞':'蹭到'}${r.name}（好感${r.affDelta}，罪恶+${r.guiltDelta}）`).join('；')+'。对话里要自然提起相关记录（尤其撞的是你本人时），别当没发生。':''}
 
@@ -4371,14 +4374,27 @@ function syncGenderBtns(){
 document.getElementById('genderM').classList.toggle('on',genderSel==='m');
 document.getElementById('genderF').classList.toggle('on',genderSel==='f');
 }
-document.getElementById('genderM').onclick=()=>{ genderSel='m'; syncGenderBtns(); applyEyeHeight(genderSel); };
-document.getElementById('genderF').onclick=()=>{ genderSel='f'; syncGenderBtns(); applyEyeHeight(genderSel); };
+function syncHeightInputs(cm){ const v=clampHeightCm(cm,genderSel);
+document.getElementById('cfgHeight').value=v;
+document.getElementById('cfgHeightNum').value=v;
+document.getElementById('heightVal').textContent=v+' cm';
+applyEyeHeight(v); return v; }
+function pickGender(g){ const cur=Number(document.getElementById('cfgHeight').value);
+genderSel=g; syncGenderBtns();
+// 没改过身高(还是旧性别默认值)才跟新性别默认走,自定义身高保留
+if (!Number.isFinite(cur) || cur===HEIGHT_DEFAULT_CM[g==='f'?'m':'f']) syncHeightInputs(HEIGHT_DEFAULT_CM[g]);
+else applyEyeHeight(cur); }
+document.getElementById('genderM').onclick=()=>pickGender('m');
+document.getElementById('genderF').onclick=()=>pickGender('f');
+document.getElementById('cfgHeight').addEventListener('input',e=>syncHeightInputs(e.target.value));
+document.getElementById('cfgHeightNum').addEventListener('input',e=>{ if(e.target.value!=='') syncHeightInputs(e.target.value); });
+document.getElementById('cfgHeightNum').addEventListener('change',e=>syncHeightInputs(e.target.value));
 function openSettings(required){
 unlockPointer();
 reloadPrefs(); // 表单现读最新保存值，语言等字段不吃内存旧缓存
 settingsRequired=!!required;
 document.getElementById('cfgPlayerName').value=profileSet?profile.name:'';
-genderSel=profile.gender; syncGenderBtns();
+genderSel=profile.gender; syncGenderBtns(); syncHeightInputs(profile.heightCm);
 document.getElementById('cfgBase').value=cfg.base;
 document.getElementById('cfgKey').value=cfg.key;
 document.getElementById('cfgModel').value=cfg.model;
@@ -4422,16 +4438,17 @@ const vStat=document.getElementById('voiceFetchStat');
 if (vStat){ vStat.style.display='none'; vStat.textContent=''; }
 }
 document.getElementById('btnSettings').onclick=()=>openSettings(false);
-document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired){ settingsMask.style.display='none'; genderSel=profile.gender; syncGenderBtns(); applyEyeHeight(profile.gender); } };
+document.getElementById('btnCloseCfg').onclick=()=>{ if(!settingsRequired){ settingsMask.style.display='none'; genderSel=profile.gender; syncGenderBtns(); applyEyeHeight(profile.heightCm); } };
 document.getElementById('btnSaveCfg').onclick=()=>{
 cfg={ base:document.getElementById('cfgBase').value.trim()||'https://api.deepseek.com/v1',
 key:cleanApiKey(document.getElementById('cfgKey').value),
 model:document.getElementById('cfgModel').value.trim()||'deepseek-chat'};
 if (!cfg.key){ toast('API Key 还没填，填好才能开始'); document.getElementById('cfgKey').focus(); return; }
-profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel };
+profile={ name:document.getElementById('cfgPlayerName').value.trim()||'转校生', gender:genderSel,
+heightCm:clampHeightCm(document.getElementById('cfgHeightNum').value||document.getElementById('cfgHeight').value,genderSel) };
 profileSet=true;
 localStorage.setItem('xyl3d_player',JSON.stringify(profile));
-applyEyeHeight(profile.gender);
+applyEyeHeight(profile.heightCm);
 prefs.sens=parseFloat(document.getElementById('cfgSens').value)||1;
 prefs.quality=document.getElementById('cfgQuality').value;
 prefs.charMode=document.getElementById('cfgCharMode').value==='sprite'?'sprite':'model'; applyCharMode();
@@ -4961,6 +4978,7 @@ document.getElementById('btnProfile').onclick=()=>{
 document.getElementById('profileBody').innerHTML=
 `<div>名字：<b>${profile.name}</b></div>
 <div>性别：${profile.gender==='f'?'♀ 女生':'♂ 男生'}（转校生）</div>
+<div>身高：<b>${profile.heightCm} cm</b></div>
 <div>😡 罪恶值：<b>${Math.round(guilt)} / 100（${guiltLabel()}）</b>　撞人撞动物涨，慢慢降，满了全员围殴</div>
 <div style="margin-top:8px;color:#d9c6ff;letter-spacing:2px;font-size:13px">💗 好感总览</div>`+
 CHARACTERS.map(ch=>`<div><span style="color:${ch.color}">●</span> ${ch.name}　${aff[ch.id]} / 100</div>`).join('');
@@ -5397,6 +5415,6 @@ get viewMode(){return viewMode;}, tryJump,
 get stamina(){return stamina;}, get exhausted(){return exhausted;},
 get jumpY(){return jumpY;}, get grounded(){return grounded;},
 get crouchAmt(){return crouchAmt;}, get logEntries(){return logEntries;},
-get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;},
+get prefs(){return prefs;}, speakLine, stopVoice, saveState, get eyeH(){return EYE_H;}, get heightCm(){return profile.heightCm;},
 get talkingTo(){return talkingTo;}, feedSausage, get feedState(){return feedState;}, bike, ringBell, applyFaceTex, get riding(){return riding;},
 bikeCrashCheck, setRiding:v=>{riding=!!v;}, askAI, parseTurnJSON, validateTurnLang, langMatches, detectLang, histories};
