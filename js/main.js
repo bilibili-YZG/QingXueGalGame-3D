@@ -3935,12 +3935,71 @@ renderAff();
 
 /* ================= AI 语音（只用 AI 语音，不用浏览器合成） ================= */
 const VOICE_STYLE={
-znyx:{rate:0.92,pitch:0.95,openai:'nova',instruction:'清冷慵懒的少女声，语速偏慢，语气平淡带一点疏离，像没睡醒'},
-cyjg:{rate:1.05,pitch:1.05,openai:'shimmer',instruction:'元气傲娇的少女声，语速稍快，嘴硬但亲近'},
-ljy:{rate:1.12,pitch:1.1,openai:'alloy',instruction:'活泼八卦的少女声，语速快，热情洋溢，感叹号很多'},
-ctrx:{rate:1.08,pitch:1.25,openai:'shimmer',instruction:'稚气小女孩声，音调偏高，语速偏快，命令式气势十足，像小导演在训话，感叹号很多'},
-zjm:{rate:0.94,pitch:1.02,openai:'nova',instruction:'轻柔空灵的少女声，语速偏慢，吐字清晰，语气清冷温柔，句尾轻收'},
+znyx:{rate:0.96,pitch:0.98,openai:'nova',instruction:'清冷慵懒的少女声，带一点困意和鼻音，语速偏慢但有起伏，嘴上疏离、亲近时句尾放软，像 galgame 配音演员在演，不要平读'},
+cyjg:{rate:1.06,pitch:1.04,openai:'shimmer',instruction:'元气傲娇的少女声，清亮有劲，语速稍快，嘴硬不服气，害羞时声音明显小下去，像 galgame 配音演员在演，不要平读'},
+ljy:{rate:1.1,pitch:1.07,openai:'alloy',instruction:'活泼八卦的少女声，音调偏高、语速快、嗓门亮，笑声爽朗，惊讶和兴奋时语调明显上扬，像 galgame 配音演员在演，不要平读'},
+ctrx:{rate:1.06,pitch:1.14,openai:'shimmer',instruction:'稚气软糯的小女孩声，声音细小、咬字圆润，认真时一本正经、尾音微微上扬，像 galgame 配音演员在演，不要平读'},
+zjm:{rate:0.95,pitch:1.02,openai:'nova',instruction:'轻柔空灵的少女声，语速偏慢，吐字清晰，语气清冷温柔，句尾轻收、留一点呼吸感，像 galgame 配音演员在演，不要平读'},
 };
+/* 每句表情 -> 情感演绎参数：之前只有每人一套固定 rate/pitch/instruction，
+   表情再怎么变声音都不变，这就是「没情感」的主因。现在 instruction 带本句情感，
+   语速/音调/音量随表情走，MiniMax 直接传 emotion 枚举。 */
+const EMO_VOICE={
+nrm:{rate:1,pitch:1,vol:52,minimax:'calm',instruction:'自然聊天，有呼吸感和轻微语调起伏，句尾不要平直落下'},
+hap:{rate:1.08,pitch:1.06,vol:64,minimax:'happy',instruction:'明显开心兴奋，带笑意，语调上扬，节奏轻快，尾音明亮'},
+shy:{rate:0.9,pitch:1.04,vol:38,minimax:'calm',instruction:'害羞，声音放轻放软，略带犹豫和停顿，句尾收小，像不好意思说出口'},
+sur:{rate:1.1,pitch:1.12,vol:62,minimax:'surprised',instruction:'惊讶，起音短促上扬，有倒吸一口气的感觉，语速稍快'},
+ann:{rate:1.06,pitch:0.96,vol:68,minimax:'angry',instruction:'生气但克制，咬字加重，语气冲，停顿短促，不要大喊大叫'},
+irr:{rate:1.08,pitch:0.94,vol:58,minimax:'disgusted',instruction:'烦躁不耐烦，带叹气感，语速偏快，尾音下沉，像被惹毛了'},
+dis:{rate:0.94,pitch:0.92,vol:52,minimax:'disgusted',instruction:'嫌弃，尾音拖长一点，语调下沉，带冷笑和不屑'},
+cry:{rate:0.84,pitch:1.02,vol:40,minimax:'sad',instruction:'难过哽咽，声音发颤放慢，停顿多，句尾弱下去，像快哭了'},
+};
+/* 台词文本韵律加工：标点就是 TTS 的停顿/重音谱。括号里的动作提示以前直接删掉，
+   笑/叹气/哽咽这类声音线索也跟着没了——现在转成发声词保留。
+   再按表情补句末标点、拉长省略号，让合成有停顿和起伏，不再一句平读到底。 */
+function prosodyText(raw, expr, lang){
+let text=String(raw||'');
+const cues=[];
+text=text.replace(/[（(]([^）)]*)[）)]/g,(m,inner)=>{
+if (/笑|ふふ|呵呵|嘻嘻/.test(inner)) cues.push('laugh');
+else if (/叹|はぁ|唉/.test(inner)) cues.push('sigh');
+else if (/哭|哽咽|抽泣|泣/.test(inner)) cues.push('sob');
+else if (/咳/.test(inner)) cues.push('cough');
+return '';
+}).replace(/\s+/g,' ').trim();
+if (!text) return '';
+text=text.replace(/\.{3,}/g,'…').replace(/。{2,}/g,'…').replace(/([！？!?])\1{2,}/g,'$1$1');
+const VOCAL={ja:{laugh:'ふふ…、',sigh:'はぁ…、',sob:'うぅ…、',cough:'こほん、'},
+zh:{laugh:'呵呵…',sigh:'唉…',sob:'呜…',cough:'咳咳，'},
+en:{laugh:'Hehe… ',sigh:'*sigh* ',sob:'*sniff* ',cough:''},
+ko:{laugh:'후후… ',sigh:'하아… ',sob:'흑… ',cough:''}};
+const voc=(VOCAL[lang]||VOCAL.zh)[cues[0]];
+if (voc && !text.startsWith(voc.trim())) text=voc+text;
+// 开头语气词后补停顿：えっ / あの / 嗯 / 诶 这种起音停一下才有戏
+text=text.replace(/^(えっ|あっ|あの|うん|ねえ|嗯|诶|哎|啊|喂)(?=[^、，,…！？!?。\s])/,'$1、');
+// 害羞/哭/嫌弃：省略号拉长、第一个逗号换成犹豫停顿
+if (expr==='shy'||expr==='cry'||expr==='dis'){
+text=text.replace(/…/g,'……').replace(/([、，])/, '…$1');
+}
+// 句末标点按表情补：兴奋/惊讶/生气没感叹号就补，害羞/哭句号换成拖尾
+if (['hap','sur','ann'].includes(expr) && !/[！？!?…]$/.test(text))
+text=text.replace(/[。．.]$/,'')+'！';
+if ((expr==='shy'||expr==='cry') && /[。．.]$/.test(text))
+text=text.replace(/[。．.]$/,'…');
+return text;
+}
+/* 标点强度微调：感叹/疑问多、短句喊出来，参数再推一档；省略号多则放慢放轻 */
+function emoParams(style, expr, text){
+const emo=EMO_VOICE[expr]||EMO_VOICE.nrm;
+const bang=(text.match(/[！!]/g)||[]).length, ques=(text.match(/[？?]/g)||[]).length;
+const dots=(text.match(/…/g)||[]).length;
+let rate=style.rate*emo.rate, pitch=style.pitch*emo.pitch, vol=emo.vol;
+if (bang){ rate*=1+Math.min(bang,2)*0.03; pitch*=1+Math.min(bang,2)*0.02; vol+=Math.min(bang,2)*4; }
+if (ques){ pitch*=1.03; }
+if (dots>=2){ rate*=0.96; vol-=4; }
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+return {emo, rate:clamp(rate,0.6,1.6), pitch:clamp(pitch,0.7,1.45), vol:clamp(Math.round(vol),20,90)};
+}
 let voiceAudio=null, voiceToken=0, voiceWarned={}, activeVoiceBlobUrl=null;
 function releaseVoiceAudio(){ const a=voiceAudio; voiceAudio=null;
 if(a){ a.onended=null; a.onerror=null; try{a.pause(); a.removeAttribute('src'); a.load();}catch(e){} }
@@ -3969,10 +4028,18 @@ const useAlt=vLang!==tLang && altText;
 if (vLang!==tLang && !altText){ if (!voiceWarned.nottstext){ voiceWarned.nottstext=true;
 toast('AI 这句没给合格的'+LANGS[vLang].name+'版语音文本，这句先不出声（不拿'+LANGS[tLang].name+'硬读），下一轮会自动要求它补'); }
 return null; }
-const text=String((useAlt?altText:line.text)||'').replace(/[（(][^）)]*[）)]/g,'').trim();
-if (!text) return null;
+const rawText=String((useAlt?altText:line.text)||'').trim();
+if (!rawText) return null;
 // 合成语言按文本实际文字系统走：AI 万一没切过来，提示参数也跟着文本走，不会错配出怪腔
-const synthLang=detectLang(text)||vLang;
+const synthLang=detectLang(rawText)||vLang;
+// 本句表情决定情感演绎：韵律加工后的文本 + 情感参数（语速/音调/音量/instruction）
+const expr=EXPRS.includes(line.expr)?line.expr:'nrm';
+const text=prosodyText(rawText,expr,synthLang);
+if (!text) return null;
+const ep=emoParams(style,expr,text);
+const instruction=style.instruction+'。本句情感：'+ep.emo.instruction
++'。像真人面对面说话一样演出来，有呼吸感、停顿和重音，不要平读、不要播音腔'
++(synthLang!=='zh'?'，用自然的'+LANGS[synthLang].name+'语调说':'');
 const key=cleanApiKey(prefs.ttsKey)||cfg.key;
 try{
 let audioUrl=null;
@@ -3980,10 +4047,13 @@ if (prefs.ttsProvider==='openai'){
 const base=(prefs.ttsBase&&prefs.ttsBase.includes('dashscope'))?cfg.base:(prefs.ttsBase||cfg.base);
 const model=(prefs.ttsModel&&!prefs.ttsModel.startsWith('cosyvoice'))?prefs.ttsModel:'tts-1';
 const voice=prefs.voices[ch.id]||style.openai;
-window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
+window.__ttsLast={provider:'openai',url:base.replace(/\/+$/,'')+'/audio/speech',model,voice,text,expr,textLang:tLang,voiceLang:vLang,synthLang};
+// speed 全模型通用；instructions 只有 gpt-4o 系列 TTS 认，老 tts-1 传了会报错，按模型名分流
+const oaiBody={model,voice,input:text,speed:Math.round(ep.rate*100)/100};
+if (/gpt-4o|instruct/i.test(model)) oaiBody.instructions=instruction;
 const resp=await fetchT(window.__ttsLast.url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-body:JSON.stringify({model,voice,input:text})});
+body:JSON.stringify(oaiBody)});
 if (!resp.ok){ const t=await resp.text().catch(()=>'');
 throw new Error('返回 '+resp.status+(resp.status===401?'（语音 Key 不对）':'')+(t?'：'+String(t).slice(0,140):'')); }
 audioUrl=await resp.blob(); if(!audioUrl.size) throw new Error('语音接口返回了空音频');
@@ -4007,11 +4077,19 @@ const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
 if (isMiniMax){
 // 百炼第三方 MiniMax：走 multimodal-generation，voice_setting.voice_id，output_format=url
 const url=base+'/api/v1/services/aigc/multimodal-generation/generation';
-const body={model:ttsModel,input:{text,
-voice_setting:{voice_id:voice,speed:style.rate,vol:1,pitch:Math.round((style.pitch-1)*10)},
+// MiniMax 2.8 支持 <#秒#> 停顿标记和 (laughs)/(sighs) 等语气词标签，把省略号停顿显式化
+let mmText=text;
+if (/speech-2\.8/i.test(ttsModel)){
+mmText=mmText.replace(/……/g,'<#0.45#>').replace(/…/g,'<#0.3#>');
+const tag={hap:'(chuckle) ',sur:'(gasps) ',irr:'(sighs) ',dis:'(snorts) ',cry:'(sniffs) '}[expr];
+if (tag && /[！？!?]/.test(text) && !mmText.startsWith('(')) mmText=tag+mmText;
+}
+const body={model:ttsModel,input:{text:mmText,
+voice_setting:{voice_id:voice,speed:Math.round(ep.rate*100)/100,vol:Math.round(ep.vol/50*100)/100,
+pitch:Math.max(-12,Math.min(12,Math.round(12*Math.log2(ep.pitch)))),emotion:ep.emo.minimax},
 audio_setting:{sample_rate:32000,bitrate:128000,format:'mp3',channel:1},
 language_boost:LANGS[synthLang].boost,output_format:'url'}};
-window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
+window.__ttsLast={provider:'bailian-minimax',url,model:body.model,voice,text:mmText,expr,emotion:ep.emo.minimax,textLang:tLang,voiceLang:vLang,synthLang};
 const resp=await fetchT(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
@@ -4028,9 +4106,10 @@ audioUrl=/^https?:\/\//.test(audio)?audio:new Blob(
 } else {
 const url=base+'/api/v1/services/audio/tts/SpeechSynthesizer';
 const body={model:prefs.ttsModel||'cosyvoice-v3.5-flash',
-input:{text,voice,format:'mp3',sample_rate:24000,rate:style.rate,pitch:style.pitch,
-instruction:style.instruction+(synthLang!=='zh'?'，用自然的'+LANGS[synthLang].name+'语调朗读':''),language_hints:[LANGS[synthLang].hint]}};
-window.__ttsLast={provider:'bailian',url,model:body.model,voice,text,textLang:tLang,voiceLang:vLang,synthLang};
+input:{text,voice,format:'mp3',sample_rate:24000,
+rate:Math.round(ep.rate*100)/100,pitch:Math.round(ep.pitch*100)/100,volume:ep.vol,
+instruction,language_hints:[LANGS[synthLang].hint]}};
+window.__ttsLast={provider:'bailian',url,model:body.model,voice,text,expr,instruction,rate:ep.rate,pitch:ep.pitch,volume:ep.vol,textLang:tLang,voiceLang:vLang,synthLang};
 const resp=await fetchT(url,{method:'POST',
 headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
 body:JSON.stringify(body)});
@@ -4060,7 +4139,7 @@ if (!line || line.who==='narrate') return Promise.resolve(null);
 reloadPrefs(); if(!prefs.voiceOn) return Promise.resolve(null);
 // 缓存键带语言签名：中途改显示/语音语言后，同一句台词也要按新语言重新合成，不吃旧语言缓存
 const sig=[langOf(prefs.textLang),langOf(prefs.voiceLang),prefs.ttsProvider,prefs.ttsBase,prefs.ttsModel,
-(prefs.voices||{})[line.who]||'',line.text||'',line.tts||'',line.ja||''].join('|');
+(prefs.voices||{})[line.who]||'',line.text||'',line.tts||'',line.ja||'',line.expr||''].join('|');
 const hit=ttsCache.get(line);
 if (hit && hit.sig===sig) return hit.p;
 const p=fetchTtsUrl(line).catch(()=>null).then(src=>{ if(!src&&ttsCache.get(line)?.p===p) ttsCache.delete(line); return src; });
@@ -4304,9 +4383,10 @@ ${ch.persona}
 
 
 {"lines":[{"who":"${id}","text":"台词"${needAlt?',"tts":"台词的语音语言版"':''},"expr":"nrm"}],"options":["选项1","选项2","选项3"],"affection":{"${id}":0}}
-- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的。
+- lines 1-4 句，who 只能是 "${id}" 或 "narrate"（旁白），expr 从 nrm/hap/shy/sur/ann/irr/dis/cry 里选贴合情绪的，同一回合情绪有变化就逐句换 expr，不要全程 nrm。
+- 台词要像配音稿一样写出声音：短句、口语碎片、语气词（诶/嗯/啊/那个…）、停顿省略号…、感叹号！、疑问上扬？、重复和拖尾（「等等、等一下！」「才、才不是呢…」），情绪越强标点和语气词越明显；平静时也别写成书面陈述句。但别每句都堆满，强弱有对比才有情感。动作描写不要写进台词（括号里的会被删掉不出声），笑/叹气/哽咽直接写成发声词。
 - 台词 text、旁白和 options 全部用${LANGS[tLang].name}写（显示语言）。${needAlt?`
-- 每句角色台词必须额外带 "tts" 字段：同一句台词的自然${LANGS[vLang].name}版（语音合成用，保留语气词和性格），text 仍是${LANGS[tLang].name}；旁白可以不带 tts。`:''}
+- 每句角色台词必须额外带 "tts" 字段：同一句台词的自然${LANGS[vLang].name}版，text 仍是${LANGS[tLang].name}；旁白可以不带 tts。tts 不是直译，是配音演员的台本：按 expr 的情绪写${LANGS[vLang].name}口语，带该语言的语气词和停顿标点（如日语的「えっ、」「あの…」「ふふ」「はぁ」「〜！」），让语音合成能演出来，不要写成平直的书面句。`:''}
 - options 给玩家 2-4 个回应选项，短句，口语化，带一点 galgame 的心动/搞笑感，不要全是正经话。
 - affection 是本回合好感增量，整数 -3 到 +5：聊得投机、被夸、被关心就加；无聊、冒犯、踩雷就减；平常 0 或 +1。
 - 台词自然口语，像真人聊天，别写小说腔，别重复玩家的话。
@@ -4764,7 +4844,7 @@ const oldText=btn?btn.textContent:'';
 if (btn){ btn.disabled=true; btn.textContent=dynT('合成中…'); }
 try{
 stopVoice();
-const url=await fetchTtsUrl({who:charId,text:AUDITION_LINES[charId]||'你好呀。',tts:AUDITION_TTS[langOf(prefs.voiceLang)]});
+const url=await fetchTtsUrl({who:charId,expr:'hap',text:AUDITION_LINES[charId]||'你好呀。',tts:AUDITION_TTS[langOf(prefs.voiceLang)]});
 if (url){
 voiceAudio=new Audio(url);
 await voiceAudio.play().catch(()=>toast('浏览器拦下了播放，再点一次试听'));
