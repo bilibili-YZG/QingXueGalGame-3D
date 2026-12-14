@@ -155,6 +155,7 @@ if(groupChat&&groupChat.includes(id)&&talkingTo!==id){
 groupChat=groupChat.filter(x=>x!==id);
 toast('🚶 '+ch.name+'先走了,群聊剩下'+groupChat.length+'人');
 if(groupChat.length<2) groupChat=null;
+if(typeof renderDlgAvatars==='function') renderDlgAvatars();
 }
 }
 if(a==='stay'||a==='stop'){ if(o.roam){ o.roam.state='pause'; o.roam.t=Math.max(o.roam.t||0,3); o.roam.target=null;}}
@@ -1257,7 +1258,7 @@ o.expr = expr; o.emoExpr = expr;
 if (o.bubble){
 clearTimeout(o.bubbleTimer);
 const sym=(prefs.charMode!=='sprite' && o.model)? EMO_BUBBLE[expr] : null;
-if (sym && talkingTo===id){ o.bubble.textContent=sym;
+if (sym && (talkingTo===id||(groupChat&&groupChat.includes(id)))){ o.bubble.textContent=sym;
 o.bubble.classList.remove('on'); void o.bubble.offsetWidth; o.bubble.classList.add('on');
 // 气泡按时消失：惊讶短暂显示后清（姿势一并收回），其余表情几秒后清；换句/对话结束也会清
 o.bubbleUntil=performance.now()+(EMO_BUBBLE_MS[expr]||3200); // tick 里按截止时间摘，帧驱动不靠定时器
@@ -1265,7 +1266,7 @@ o.bubbleExpr=expr;
 }
 else { o.bubble.classList.remove('on'); o.bubbleUntil=0; o.bubbleExpr=null; o.bubble.textContent=''; }
 }
-if (talkingTo===id) updateDlgAvatar(o.ch, expr);
+if (talkingTo===id||(groupChat&&groupChat.includes(id))) renderDlgAvatars();
 applyFaceTex(o);
 if (o.texCache[expr]){ o.mat.map=o.texCache[expr]; o.mat.needsUpdate=true; return;}
 texLoader.load(spriteUrl(o.ch,expr), t=>{
@@ -1282,16 +1283,28 @@ texLoader.load(spriteUrl(o.ch,e), t=>{ t.colorSpace=THREE.SRGBColorSpace; o.texC
 /* 对话框立绘头像：只在模型模式显示（立绘模式街上已能看见表情，不重复；
    无模型的常一江同理）。全身图 CSS 裁上半身，表情随 expr 换图，预加载防闪。 */
 const dlgAvatarEl=document.getElementById('dlgAvatar');
-const dlgAvatarImg=dlgAvatarEl.querySelector('img');
-function updateDlgAvatar(ch, expr){
-const o=ch&&charObjs[ch.id];
-if (!ch || !o || !o.model || prefs.charMode==='sprite'){ dlgAvatarEl.style.display='none'; return; }
-dlgAvatarEl.className = (SPRITE_MODE==='remote'||ch.id==='ctrx'||ch.id==='zjm')? 'remote':''; // ctrx头像是旧半身图，缩放档同remote免裁脸
-const url=spriteUrl(ch, EXPRS.includes(expr)?expr:'nrm');
-if (dlgAvatarImg.dataset.url!==url){ dlgAvatarImg.dataset.url=url; dlgAvatarImg.src=url;
-dlgAvatarEl.classList.remove('pop'); void dlgAvatarEl.offsetWidth; dlgAvatarEl.classList.add('pop'); }
-dlgAvatarEl.style.display='block';
+const dlgAvatarEls=[dlgAvatarEl,document.getElementById('dlgAvatar2')];
+let dlgSpeakerId=null; // 当前说话的人(群聊高亮她、另一人变暗);旁白/系统时为null
+/* 群聊立绘:每位成员一个槽位,各自按自己的id/expr渲染(旧版只有一个槽且只认talkingTo,
+   第二人说话头像不更新、看着像渲染成了第一人)。单聊只用第一个槽。 */
+function renderDlgAvatars(){
+const ids=(groupChat&&groupChat.length)?groupChat.slice(0,2):(talkingTo?[talkingTo]:[]);
+dlgAvatarEls.forEach((el,i)=>{
+const id=ids[i], ch=id&&CHARACTERS.find(c=>c.id===id), o=id&&charObjs[id];
+if (!ch || !o || !o.model || prefs.charMode==='sprite'){ el.style.display='none'; el.dataset.id=''; return; }
+const expr=EXPRS.includes(o.expr)?o.expr:'nrm';
+const url=spriteUrl(ch,expr), img=el.querySelector('img');
+el.className='dlgAvatar'+((SPRITE_MODE==='remote'||ch.id==='ctrx'||ch.id==='zjm')?' remote':'')
+ +(ids.length>1&&dlgSpeakerId?(id===dlgSpeakerId?' speaking':' dim'):'');
+el.dataset.id=id;
+el.querySelector('.avaName').textContent=ids.length>1?ch.name:'';
+if (img.dataset.url!==url){ img.dataset.url=url; img.src=url;
+el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+el.style.display='block';
+});
 }
+function hideDlgAvatars(){ dlgSpeakerId=null; for(const el of dlgAvatarEls){ el.style.display='none'; el.dataset.id=''; } }
+function updateDlgAvatar(ch, expr){ if(ch&&charObjs[ch.id]&&EXPRS.includes(expr)) charObjs[ch.id].expr=expr; renderDlgAvatars(); }
 
 /* 模型脸部表情=改贴图本身:离线从几何取脸部顶点[x,y,u,v](归一化模型坐标),
    运行时在原贴图副本上按模型坐标画眉/眼睑/嘴/腮红印章,逐表情缓存切换材质map。
@@ -4137,8 +4150,10 @@ function releaseVoiceAudio(){ const a=voiceAudio; voiceAudio=null;
 if(a){ a.onended=null; a.onerror=null; try{a.pause(); a.removeAttribute('src'); a.load();}catch(e){} }
 if(activeVoiceBlobUrl){ URL.revokeObjectURL(activeVoiceBlobUrl); activeVoiceBlobUrl=null; } }
 function stopVoice(){ voiceToken++; releaseVoiceAudio(); }
+let voiceFailToastSuppress=0; // 整轮gate重试期间先不报失败,最终成败以gate计数为准(重试成功还先弹失败toast就是误报)
 function voiceFail(kind,msg){
 console.warn('[voice]',kind,msg);
+if (voiceFailToastSuppress>0) return;
 if (!voiceWarned[kind]){ voiceWarned[kind]=true; toast('语音没播出来：'+msg); }
 }
 function fetchT(url,opts,ms=25000){ // 语音接口超时保护：卡住的请求会让整轮语音一直「生成中」
@@ -4146,6 +4161,7 @@ const c=new AbortController(); const tm=setTimeout(()=>c.abort(),ms);
 return fetch(url,Object.assign({},opts,{signal:c.signal})).finally(()=>clearTimeout(tm));
 }
 async function fetchTtsUrl(line){
+if(line) line._ttsSkip=false; // 本次是否"主动不出声"(缺译文/没音色等),与真生成失败分开计数
 reloadPrefs();
 if (!prefs.voiceOn || !line || line.who==='narrate') return null;
 const ch=CHARACTERS.find(c=>c.id===line.who);
@@ -4158,16 +4174,16 @@ let altText=line.tts||(vLang==='ja'?line.ja:''); // 旧 ja 字段只在语音语
 if (altText && !langMatches(altText,vLang)) altText='';
 const useAlt=vLang!==tLang && altText;
 if (vLang!==tLang && !altText){ if (!voiceWarned.nottstext){ voiceWarned.nottstext=true;
-toast('AI 这句没给合格的'+LANGS[vLang].name+'版语音文本，这句先不出声（不拿'+LANGS[tLang].name+'硬读），下一轮会自动要求它补'); }
+line._ttsSkip=true; toast('AI 这句没给合格的'+LANGS[vLang].name+'版语音文本，这句先不出声（不拿'+LANGS[tLang].name+'硬读），下一轮会自动要求它补'); }
 return null; }
 const rawText=String((useAlt?altText:line.text)||'').trim();
-if (!rawText) return null;
+if (!rawText){ line._ttsSkip=true; return null; }
 // 合成语言按文本实际文字系统走：AI 万一没切过来，提示参数也跟着文本走，不会错配出怪腔
 const synthLang=detectLang(rawText)||vLang;
 // 本句表情决定情感演绎：韵律加工后的文本 + 情感参数（语速/音调/音量/instruction）
 const expr=EXPRS.includes(line.expr)?line.expr:'nrm';
 const text=prosodyText(rawText,expr,synthLang);
-if (!text) return null;
+if (!text){ line._ttsSkip=true; return null; }
 const ep=emoParams(style,expr,text);
 const instruction=style.instruction+'。本句情感：'+ep.emo.instruction
 +'。像真人面对面说话一样演出来，有呼吸感、停顿和重音，不要平读、不要播音腔'
@@ -4196,14 +4212,14 @@ const isQwen=/^qwen-audio/i.test(ttsModel);
 let voice=prefs.voices[ch.id];
 if (!voice && isMiniMax) voice='female-shaonv'; // MiniMax 系统音色兜底
 if (!voice && isQwen) voice='longanhuan_v3.1'; // Qwen-Audio 系统预置音色兜底
-if (!voice){ voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return null; }
-if (!key){ voiceFail('nokey','语音 Key 没填'); return null; }
+if (!voice){ line._ttsSkip=true; voiceFail('novoice','还没填'+ch.name+'的音色 ID，去 AI 设置里填了她就能开口'); return null; }
+if (!key){ line._ttsSkip=true; voiceFail('nokey','语音 Key 没填'); return null; }
 if (isMiniMax && /^cosyvoice-/i.test(voice)){
-voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 音色 ID，和 MiniMax 模型不通用，换 MiniMax 音色（如 female-shaonv）或把模型改回 CosyVoice'); return null; }
+line._ttsSkip=true; voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 音色 ID，和 MiniMax 模型不通用，换 MiniMax 音色（如 female-shaonv）或把模型改回 CosyVoice'); return null; }
 if (isQwen && /^cosyvoice-/i.test(voice)){
-voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 复刻音色 ID，和 Qwen-Audio 模型不通用，换系统预置音色（如 longanhuan_v3.1）或把模型改回 CosyVoice'); return null; }
+line._ttsSkip=true; voiceFail('voicemismatch',ch.name+'填的是 CosyVoice 复刻音色 ID，和 Qwen-Audio 模型不通用，换系统预置音色（如 longanhuan_v3.1）或把模型改回 CosyVoice'); return null; }
 if (!isQwen && !isMiniMax && /_v3\.1$/i.test(voice)){
-voiceFail('voicemismatch',ch.name+'填的是 Qwen-Audio 预置音色（如 longanhuan_v3.1），和当前模型不通用，把语音模型改成 qwen-audio-3.1-tts-flash 或换回对应音色'); return null; }
+line._ttsSkip=true; voiceFail('voicemismatch',ch.name+'填的是 Qwen-Audio 预置音色（如 longanhuan_v3.1），和当前模型不通用，把语音模型改成 qwen-audio-3.1-tts-flash 或换回对应音色'); return null; }
 const base=(prefs.ttsBase||'https://dashscope.aliyuncs.com').replace(/\/+$/,'')
 .replace(/\/(compatible-mode\/v1|api\/v1)$/,''); // 用户从百炼 API Key 页复制的 Base 带 compatible-mode 后缀，语音接口要域名根
 if (isMiniMax){
@@ -4466,7 +4482,9 @@ recordBehavior('玩家加入了'+groupChat.map(x=>CHARACTERS.find(c=>c.id===x)?.
 document.body.classList.add('talking'); // 收起手机动作按钮组,别挡对话框
 dlg.style.display='block';
 const ch=CHARACTERS.find(c=>c.id===id);
-preloadAvatar(ch); updateDlgAvatar(ch, charObjs[id].expr); applyFaceTex(charObjs[id]);
+dlgSpeakerId=id;
+for(const pid of (groupChat||[id])){ const pc=CHARACTERS.find(c=>c.id===pid); if(pc) preloadAvatar(pc); }
+renderDlgAvatars(); applyFaceTex(charObjs[id]);
 // 拉远平视取景:全身入镜+脸看得清
 frameDialog(ch);
 syncInviteBtn();
@@ -4486,7 +4504,7 @@ const _prevTalk=talkingTo; talkingTo=null; groupChat=null; lineQueue=[]; current
 document.body.classList.remove('talking');
 if (_prevTalk && charObjs[_prevTalk]) applyFaceTex(charObjs[_prevTalk]);
 dlg.style.display='none'; optsBox.style.display='none';
-dlgAvatarEl.style.display='none';
+hideDlgAvatars();
 for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }
 saveState();
 }
@@ -4524,11 +4542,13 @@ function showLine(line){
 const seq=++lineSeq;
 const ch=CHARACTERS.find(c=>c.id===line.who);
 if (line.who==='narrate'){ dlgName.textContent=dynT('旁白'); dlgName.style.background='#5a5470';
-dlgAvatarEl.style.display='none';
+dlgSpeakerId=null; if(groupChat) renderDlgAvatars(); else hideDlgAvatars(); // 群聊旁白两人立绘都保留(不分高亮),单聊维持旧版隐藏
 for (const c of CHARACTERS){ const o=charObjs[c.id]; if (o.bubble){ clearTimeout(o.bubbleTimer); o.bubble.classList.remove('on'); } }}
 else if (ch){ dlgName.textContent=ch.name;
 dlgName.style.background=`linear-gradient(90deg,${ch.color},#a06be0)`;
-if (line.expr) setExpr(ch.id,line.expr); if(line.action) executeAction(ch.id,line.action,talkingTo);}
+dlgSpeakerId=ch.id; // 先定说话人再刷立绘,群聊第二人高亮自己的槽、第一人变暗
+if (line.expr) setExpr(ch.id,line.expr); renderDlgAvatars();
+if(line.action) executeAction(ch.id,line.action,talkingTo);}
 fullLine=line.text;
 pushLog(line.who==='narrate'?'旁白':(ch?ch.name:line.who), line.text);
 prefetchVoice(lineQueue); // 预生成后面两句，推进即播
@@ -4548,7 +4568,10 @@ waitingVoice=true; typing=false; dlgText.textContent='';
 dlgNext.className=''; dlgNext.textContent=t('🎙 语音生成中…');
 let presented=false;
 const playUrl=url=>{ if (url && seq===lineSeq && token===voiceToken && !voiceAudio){
-voiceAudio=new Audio(url);
+const src=url instanceof Blob?(activeVoiceBlobUrl=URL.createObjectURL(url)):url;
+voiceAudio=new Audio(src);
+voiceAudio.onended=()=>{ if(token===voiceToken) releaseVoiceAudio(); };
+voiceAudio.onerror=()=>{ if(token===voiceToken){ releaseVoiceAudio(); voiceFail('decode','音频解码失败，这句先只出字'); } };
 voiceAudio.play().catch(e=>voiceFail('play','浏览器拦下了自动播放，点一下画面再试')); } };
 const present=url=>{ if (presented || seq!==lineSeq) return; presented=true;
 waitingVoice=false; currentPresent=null;
@@ -4595,12 +4618,19 @@ if (prefs.voiceOn && voiceLines.length){
 // 整轮语音全部生成好再开始逐句出字+播放；失败的句子跳过语音只出字并提示
 const gateSeq=++lineSeq; waitingVoice=true;
 let done=0, failed=0;
-dlgText.textContent=''; dlgNext.className='';
-dlgNext.textContent=t('🎙 语音生成中 ')+'0/'+voiceLines.length+'…';
-await Promise.all(voiceLines.map(l=>ttsPromise(l).then(url=>{
-done++; if (!url) failed++;
+dlgText.textContent=''; dlgNext.className=''; dlgNext.textContent=t('🎙 语音生成中 ')+'0/'+voiceLines.length+'…';
+/* 并发限2+失败自动重试一次再计数:旧版整轮5条同时打接口,被限流的先记失败,
+   推进时重试又成功播出来,于是"全生成了却报2条失败"。主动不出声(_ttsSkip)不算失败。 */
+let _vi=0;
+await Promise.all(Array.from({length:Math.min(2,voiceLines.length)},async()=>{
+while(_vi<voiceLines.length){ const l=voiceLines[_vi++];
+voiceFailToastSuppress++;
+let url; try{ url=await ttsPromise(l);
+if(!url && !l._ttsSkip){ await new Promise(r=>setTimeout(r,700)); url=await ttsPromise(l); }
+}finally{ voiceFailToastSuppress--; }
+done++; if(!url && !l._ttsSkip) failed++;
 if (gateSeq===lineSeq) dlgNext.textContent=t('🎙 语音生成中 ')+done+'/'+voiceLines.length+'…';
-})));
+}}));
 if (gateSeq!==lineSeq || talkingTo!==id) return; // 等待期间已离开对话
 waitingVoice=false;
 if (failed) toast(failed+' 句语音生成失败，这几句只出字');
@@ -4761,7 +4791,7 @@ hist.pop();
 stopThink();
 if (talkingTo===id){
 dlgName.textContent=dynT('系统');
-dlgAvatarEl.style.display='none';
+hideDlgAvatars();
 dlgName.style.background='#8a3b5e';
 dlgText.textContent=dynT(`AI 请求失败：${err&&err.name==='AbortError'?dynT('请求超时（45 秒没有响应）'):err.message}。请检查左上角 AI 设置里的 Base / Key / 模型是否正确、网络是否通畅，然后重试。`);
 dlgNext.textContent='';

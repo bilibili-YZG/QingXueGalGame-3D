@@ -101,12 +101,16 @@
   /* 对话头像：模型模式下立绘面片隐藏，靠头像看表情（全身图裁上半身） */
   #dlgBox{display:flex;gap:16px;align-items:stretch}
   #dlgMain{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
-  #dlgAvatar{flex:none;width:104px;height:128px;border-radius:10px;overflow:hidden;position:relative;display:none;
+  #dlgAvatars{flex:none;display:flex;gap:8px;align-items:stretch}
+  .dlgAvatar{flex:none;width:104px;height:128px;border-radius:10px;overflow:hidden;position:relative;display:none;
     background:radial-gradient(ellipse at 50% 30%,rgba(150,110,220,.45),rgba(40,26,70,.85) 78%);
-    border:1px solid rgba(200,170,255,.55);box-shadow:0 4px 16px rgba(0,0,0,.45)}
-  #dlgAvatar img{position:absolute;left:50%;top:-4px;transform:translateX(-50%);width:198%;max-width:none;pointer-events:none}
-  #dlgAvatar.remote img{width:152%;top:0}
-  #dlgAvatar.pop{animation:avaPop .35s ease-out}
+    border:1px solid rgba(200,170,255,.55);box-shadow:0 4px 16px rgba(0,0,0,.45);transition:opacity .25s,filter .25s,border-color .25s}
+  .dlgAvatar img{position:absolute;left:50%;top:-4px;transform:translateX(-50%);width:198%;max-width:none;pointer-events:none}
+  .dlgAvatar.remote img{width:152%;top:0}
+  .dlgAvatar.pop{animation:avaPop .35s ease-out}
+  .dlgAvatar.dim{opacity:.5;filter:saturate(.65) brightness(.8)}
+  .dlgAvatar.speaking{border-color:rgba(255,214,245,.95);box-shadow:0 0 0 2px rgba(255,170,230,.55),0 4px 16px rgba(0,0,0,.45)}
+  .dlgAvatar .avaName{position:absolute;left:0;right:0;bottom:0;padding:2px 4px;font-size:11px;font-weight:700;text-align:center;letter-spacing:1px;color:#fff;background:linear-gradient(180deg,transparent,rgba(20,10,40,.82));pointer-events:none}
   @keyframes avaPop{0%{transform:scale(.94)}60%{transform:scale(1.035)}100%{transform:scale(1)}}
   /* 头顶情绪气泡（模型模式，立绘自带符号不重复） */
   .emobubble{position:fixed;transform:translate(-50%,-100%);pointer-events:none;z-index:6;
@@ -115,7 +119,7 @@
     border-radius:999px;padding:5px 9px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
   .emobubble.on{opacity:1;animation:emoPop .36s ease-out forwards}
   @keyframes emoPop{0%{transform:translate(-50%,-100%) translateY(5px) scale(.72)}58%{transform:translate(-50%,-100%) translateY(-2px) scale(1.09)}80%{transform:translate(-50%,-100%) scale(.98)}100%{transform:translate(-50%,-100%) scale(1)}}
-  @media (max-width:640px){ #dlgAvatar{width:80px;height:104px} #dlgBox{gap:12px} .emobubble{font-size:25px} }
+  @media (max-width:640px){ .dlgAvatar{width:80px;height:104px} #dlgAvatars{gap:6px} #dlgBox{gap:12px} .emobubble{font-size:25px} }
   .speechbubble{position:fixed;transform:translate(-50%,-100%);pointer-events:none;z-index:7;max-width:240px;font-size:14px;line-height:1.45;opacity:0;transition:opacity .25s;color:#2c2145;font-weight:600;background:rgba(255,252,255,.94);border:1.5px solid rgba(200,170,255,.85);border-radius:14px;padding:7px 11px;box-shadow:0 4px 14px rgba(0,0,0,.35)} .speechbubble.on{opacity:1} #dlgNext.on{animation:bob 1s ease-in-out infinite}
   #dlgBar{display:flex;gap:8px;margin-top:8px}
   #dlgInput{flex:1;background:rgba(255,255,255,.1);border:1px solid rgba(200,170,255,.4);border-radius:9px;color:#fff;padding:9px 13px;font-size:14px;outline:none}
@@ -245,7 +249,7 @@
     .optBtn{padding:10px 16px}
     #dlgText{min-height:32px;font-size:15px;line-height:1.5}
     #dlgBox{padding:10px 16px 6px}
-    #dlgAvatar{width:58px;height:74px}
+    .dlgAvatar{width:58px;height:74px}
     #dlgBar{margin-top:6px}
     #dlgInput{padding:6px 11px}
     .dlgBtn{padding:6px 13px}
@@ -306,7 +310,7 @@
 <div id="dialog">
   <div id="dlgBox">
     <div id="dlgName">？？？</div>
-    <div id="dlgAvatar"><img alt=""></div>
+    <div id="dlgAvatars"><div class="dlgAvatar" id="dlgAvatar"><img alt=""><span class="avaName"></span></div><div class="dlgAvatar" id="dlgAvatar2"><img alt=""><span class="avaName"></span></div></div>
     <div id="dlgMain">
       <div id="dlgText"></div>
       <div id="dlgNext">▼ 点击继续</div>
@@ -583,6 +587,6 @@ addEventListener('error',function(e){
 },true);
 })();
 </script>
-<script type="module" src="js/main.js?v=20261214j"></script>
+<script type="module" src="js/main.js?v=20261215a"></script>
 </body>
 </html>
